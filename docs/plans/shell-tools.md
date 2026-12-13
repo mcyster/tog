@@ -255,10 +255,12 @@ stream_read(stream_id, offset?, limit_bytes?, timeout_seconds?)
 `commands` is one required, nonblank shell command string. `output` and
 `next_offset` refer to the combined stream. Bound every inline response.
 
-`stream_read` defaults to offset zero. It returns available data immediately.
-At the current end of a live stream, it may wait up to its timeout for more data.
-EOF is true only when the stream is closed and the returned read reaches its end.
-The same rule applies to `ExecutionSnapshot.output_eof`.
+`stream_read` defaults to offset zero. A read returns once it has gathered up to
+`limit_bytes` of new bytes, the stream reaches its end, or its timeout elapses,
+whichever comes first; it waits for more data rather than returning a partial
+slice from an open live stream. EOF is true only when the stream is closed and
+the returned read reaches its end. The same rule applies to
+`ExecutionSnapshot.output_eof`.
 
 Failure handling is implemented as follows. Tool-call failures remain the
 existing `OperationFailure` problems: invalid arguments (including unknown or

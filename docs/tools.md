@@ -109,10 +109,12 @@ tog ends an execution for timeout or cancellation, `exit_status` is omitted and
 `error` carries the reason. A capture failure reports `capture_failed`.
 
 `shell_wait(execution_id, offset, wait_time_seconds?, output_limit_bytes?)`
-returns the execution state from the given byte offset. It returns when output
-beyond the offset is available, when the combined stream reaches its end, or
-when the wait time elapses. The returned state always reports the execution's
-current completion status and error.
+returns the execution state from the given byte offset. It returns once it has
+gathered up to `output_limit_bytes` of output beyond the offset, the combined
+stream reaches its end, or the wait time elapses, whichever comes first; it
+waits for more data rather than returning a partial slice from a live stream.
+The returned state always reports the execution's current completion status and
+error.
 
 `shell_cancel(execution_id)` requests termination of the execution and its
 process group, and returns `{ "cancelled": true }`. The request is routed
@@ -130,9 +132,10 @@ reported in the state, not as a tool-call problem.
 `stream_read(stream_id, offset?, limit_bytes?, timeout_seconds?)` reads a
 stream by byte offset and returns `content`, `next_offset`, and `eof`.
 `content` is the UTF-8 lossy decoding of the requested byte range; a read may
-split a multibyte character. A read returns available data immediately and may
-wait up to `timeout_seconds` (default 30 seconds) at the live end of an open
-stream.
+split a multibyte character. A read returns once it has gathered up to
+`limit_bytes` of new bytes, the stream reaches its end, or `timeout_seconds`
+(default 30 seconds) elapses, whichever comes first; it waits for more data
+rather than returning a partial slice from an open live stream.
 
 Each execution exposes stdout, stderr, and a combined stream. The combined
 stream holds bytes in the order tog observes them. It cannot promise exact
