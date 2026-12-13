@@ -16,7 +16,7 @@ use tog_context::toolset::{ToolRegistry, Toolset};
 
 pub type ConversationSessionResult<T> = Result<T, Box<dyn Error>>;
 
-pub const MAXIMUM_CONTINUATION_ROUNDS: u32 = 8;
+pub const MAXIMUM_CONTINUATION_ROUNDS: u32 = 64;
 
 pub enum ConversationSessionProgress {
     InvocationStarted { model: String },
