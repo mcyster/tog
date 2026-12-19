@@ -33,8 +33,9 @@ Follow the ordered priorities and tradeoff guidance in
 [`docs/principles.md`](docs/principles.md). Concrete development standards are in
 [`docs/development-standards.md`](docs/development-standards.md).
 
-## Model Responsibilities Before Mechanics
+## Top-down Design: Responsibilities Before Mechanics
 
+- Organize the reading path from crate interface to component contract, then implementation and supporting mechanics. Make the implemented traits and their implementations easy to find.
 - Apply the responsibility and encapsulation rules in `docs/development-standards.md` to internal components as well as external APIs.
 - Before implementing a significant new or revised component, state its purpose, ownership, smallest caller-facing interface, and one usage example. Reuse an agreed contract; do not add an unnecessary approval step.
 - Expose only the concept's operations and read-only attributes. Keep implementation steps private. Private fields, narrower visibility, renamed types, and file splits alone do not establish encapsulation.
@@ -57,7 +58,8 @@ Follow the ordered priorities and tradeoff guidance in
 - Put conversions on the containing or destination type rather than making inner domain types depend on outer systems.
 - Expose contractually readable state through immutable typed accessors, including extension data intended for compatible consumers; do not expose mutation for convenience.
 - Use `Option` for absence and `Result` for recoverable failure.
-- Keep interfaces minimal. Start types, functions, methods, fields, and modules private; widen visibility only for intended callers. Prefer `pub(super)` or a specific `pub(in ...)` scope over `pub(crate)` when access is local. Reserve `pub` for the external API; do not widen production visibility solely for tests.
+- Make each crate's external API explicit in `src/lib.rs` with named re-exports. Keep implementation modules private. Use public modules only for intentional public namespaces. Do not use wildcard public re-exports. Review public signatures and returned capabilities as part of the API.
+- Start types, functions, methods, fields, and modules private. Use `pub(super)` or a specific `pub(in ...)` scope for local callers. Reserve `pub(crate)` for intentional crate-wide contracts and `pub` for external contracts. Do not widen production visibility for tests or rely on a private enclosing module to compensate for excessive visibility. Review every non-private declaration against its intended callers.
 - Define components through their responsibility and meaningful operations. Make valid use, ownership, lifetime, and failure behavior understandable from the contract without reading implementation bodies.
 - Keep storage, synchronization, task coordination, and allocation choices behind the contract unless the caller owns those responsibilities. A concrete type with private fields can provide a strong contract; do not add traits or wrappers merely for appearance.
 - Keep provider-neutral contracts independent of concrete integrations; integrations depend on contracts, never the reverse.
@@ -76,7 +78,7 @@ Follow the ordered priorities and tradeoff guidance in
 - Keep `src/main.rs` limited to application composition and process input or output.
 - Organize modules by feature or responsibility, not by generic technical layers.
 - Keep module entry points focused on contracts: trait signatures and important type, identifier, and error declarations. Put constructors, validation, conversions, formatting, and other implementation bodies in private child modules.
-- Keep identifiers and supporting types alongside their concept. Group implementation blocks by cohesive responsibility; do not create a file per implementation or group unrelated items by technical form. Prefer clarity over indirection.
+- Keep identifiers and supporting types alongside their concept. Group implementation blocks by cohesive responsibility; do not create a file per implementation or group unrelated items by technical form. Prefer clarity over indirection. Do not introduce state wrappers, forwarding methods, or extra traits merely to hide private fields.
 - Keep the project as a Cargo workspace of focused crates; add a crate only when a concrete requirement justifies a separate package and boundary.
 - Keep durable documentation in `docs/`.
 - Keep proposal, acceptance, and implementation state clear in ordinary prose.
