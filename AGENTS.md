@@ -87,6 +87,12 @@ Follow the ordered priorities and tradeoff guidance in
 - Keep undeveloped possibilities in `docs/ideas.md`; use `docs/plans/` for shaped
   directions and make their acceptance and implementation state clear.
 
+## Tests
+
+- Keep unit tests in a separate `tests.rs` child module alongside the code they test. Declare it with `#[cfg(test)] mod tests;` in the parent module.
+- Test observable behavior through the component's contract by default. Test private implementation details only when necessary.
+- Use the crate-level `tests/` directory for integration tests and external API validation. Do not widen production visibility for tests.
+
 ## Change Discipline
 
 - Make repository changes in a linked git worktree on a branch and submit them through a pull request. Do not commit directly to the default branch.
