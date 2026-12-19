@@ -222,6 +222,16 @@ make their relationship apparent rather than duplicating the contract.
 - Do not block Tokio worker threads with blocking network operations or substantial CPU or filesystem work that can materially delay other tasks.
 - Use blocking bridges only at explicit synchronous application boundaries.
 
+## Tests
+
+- Keep unit tests close to the code they test, in a separate `tests.rs` child
+  module. Declare it with `#[cfg(test)] mod tests;` in the parent module.
+- Test observable behavior through the component's contract by default.
+- Test private implementation details only when necessary.
+- Use the crate-level `tests/` directory for integration tests and external API
+  validation.
+- Do not widen production visibility to accommodate tests.
+
 ## Required Checks
 
 ```console
