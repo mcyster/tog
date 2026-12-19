@@ -25,7 +25,7 @@ impl FileEventStore {
         Ok(Self { root_directory })
     }
 
-    pub(super) fn conversation_directory(&self, conversation_id: ConversationId) -> PathBuf {
+    fn conversation_directory(&self, conversation_id: ConversationId) -> PathBuf {
         self.root_directory
             .join(CONVERSATIONS_DIRECTORY_NAME)
             .join(conversation_id.storage_key())

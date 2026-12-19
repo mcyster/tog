@@ -26,7 +26,7 @@ impl FileAssetStore {
         Ok(Self { root_directory })
     }
 
-    pub(super) fn asset_directory(&self, asset_id: AssetId) -> PathBuf {
+    fn asset_directory(&self, asset_id: AssetId) -> PathBuf {
         self.root_directory
             .join(ASSETS_DIRECTORY_NAME)
             .join(asset_id.storage_key())

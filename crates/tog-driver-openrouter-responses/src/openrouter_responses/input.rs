@@ -10,7 +10,7 @@ use tog::conversation::{
 };
 use tog::conversation_event_store::ConversationEventRecord;
 
-pub(crate) fn responses_input(
+pub(super) fn responses_input(
     events: &[ConversationEventRecord],
     current_source: &ModelSource,
 ) -> Value {
@@ -134,12 +134,12 @@ fn model_request_sources(
         .collect()
 }
 
-pub(crate) fn is_summary_text(value: &Value) -> bool {
+pub(super) fn is_summary_text(value: &Value) -> bool {
     value.get("type").and_then(Value::as_str) == Some("summary_text")
         && value.get("text").and_then(Value::as_str).is_some()
 }
 
-pub(crate) fn provider_tool(definition: &ToolDefinition) -> Value {
+pub(super) fn provider_tool(definition: &ToolDefinition) -> Value {
     json!({
         "type": "function",
         "name": definition.name().as_str(),

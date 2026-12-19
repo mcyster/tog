@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use tog::conversation::Usage;
 
-pub(crate) fn parsed_usage(payload: &Value) -> Option<Usage> {
+pub(super) fn parsed_usage(payload: &Value) -> Option<Usage> {
     let usage = payload
         .get("usage")
         .or_else(|| payload.pointer("/response/usage"))?;
