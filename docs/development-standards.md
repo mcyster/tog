@@ -56,19 +56,38 @@ The ordered priorities and reasons behind these conventions live in
 - Before choosing an approach, consult the principles, architecture overview, and relevant plans and topic documents. Follow detail links as needed, surface conflicts, and update documents whose meaning changes.
 - Keep the project as a Cargo workspace of focused crates; add a crate only when a concrete requirement justifies a separate package and boundary.
 
-## Visibility
+## Crate Interfaces and Visibility
+
+The crate is an enforced boundary. A reader should be able to open `src/lib.rs`
+and identify the complete external interface without exploring implementation
+modules.
+
+- Keep implementation modules private. Explicitly re-export the intended
+  public types, traits, functions, and errors from `lib.rs`.
+- Use a public module only when its namespace is intentionally part of the
+  external contract. Keep its interface equally explicit.
+- Do not use wildcard re-exports for public APIs. Do not expose an implementation
+  module merely to make one of its types accessible.
+- Treat the types in public signatures and the capabilities returned by public
+  methods as part of the external interface. Review these dependencies too.
+- A model-driver crate normally exposes its concrete driver, its construction
+  interface, and any errors the caller needs to handle. Protocol types, request
+  construction, and stream decoding are implementation details.
 
 Start types, functions, methods, fields, and modules private. Widen visibility only
 when an intended caller needs access as part of the component's contract.
 
 - Prefer `pub(super)` or a specific `pub(in ...)` scope when access is local.
-- Use `pub(crate)` only when callers across the crate need access.
+- Use `pub(crate)` only for an intentional crate-wide contract. A call from a
+  parent or sibling module does not by itself justify crate-wide visibility.
 - Use `pub` only for the intended external API. Keep internal items restricted even
   when a private module currently prevents external access.
 - Do not widen production visibility solely for tests. Place tests where they can
   exercise the contract or access private implementation details.
 - Before exposing a helper, ask whether the caller should know that operation
   exists. Moving implementation details across a boundary is not encapsulation.
+- Review every non-private declaration against its actual intended callers.
+  Do not rely on an enclosing private module to compensate for excessive visibility.
 
 ## Responsibility and Encapsulation
 
@@ -127,7 +146,24 @@ Before completing a change, review every exposed method and accessor:
 If any answer is unclear, revise the contract before adding implementation.
 Passing tests does not substitute for this review.
 
-## Readable Contracts
+## Top-down Design and Readable Contracts
+
+Design and organize code from the caller's perspective. A reader should encounter
+the responsibility and contract before the implementation machinery. The
+compiler's access rules enforce who can use an item. The source layout determines
+what a reader needs to understand first. Both matter.
+
+Reveal detail in this order:
+
+1. Crate responsibility and external interface.
+2. Component responsibility, contract, and construction.
+3. Implementation of the contract.
+4. Supporting types, algorithms, protocol details, and other mechanics.
+
+Make implemented traits and the location of their implementations easy to find.
+A concrete service's stored fields alone do not describe its contract. Keep
+internal state and helper declarations out of the way of the reading path where
+the module structure permits it. Do not obscure meaningful data contracts.
 
 Define each component through the responsibility it owns and the operations it
 provides. A reader should understand its purpose, valid use, ownership, lifetime,
@@ -169,7 +205,10 @@ visibility or adding forwarding methods. Structs and enums already describe
 data contracts; they do not need an extra trait just to separate their bodies.
 
 Prefer clarity over indirection. Evaluate each split by whether it improves
-understanding; avoid replacing a long file with excessive navigation.
+understanding; avoid replacing a long file with excessive navigation. Do not
+introduce a state wrapper, forwarding methods, or an additional trait merely to
+hide private fields. Rust may require state and behavior to be declared separately;
+make their relationship apparent rather than duplicating the contract.
 
 ## Design Revision
 
