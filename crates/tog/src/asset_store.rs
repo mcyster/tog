@@ -3,7 +3,7 @@ mod error;
 
 use std::io::{self, Read};
 
-pub use asset::{AssetId, AssetMetadata, MimeType};
+pub use asset::{AssetId, AssetMetadata, InvalidAssetId, InvalidMimeType, MimeType};
 
 pub trait AssetStore {
     fn add(

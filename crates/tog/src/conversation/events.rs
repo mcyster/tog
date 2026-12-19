@@ -23,13 +23,16 @@ pub use automation::{Automation, InvalidAutomation};
 pub use context::{Context, InvalidContext};
 pub use failure::{FailureCategory, InvalidOperationFailure, OperationFailure};
 pub use model::{
-    AssistantResponse, InvalidAssistantResponse, InvalidModelRequest, InvalidModelResponse,
-    InvalidModelSpecificEvent, InvalidToolRequest, InvalidUsage, ModelContinuation, ModelData,
-    ModelEvent, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolRequest, Usage,
+    AssistantResponse, InvalidAssistantResponse, InvalidModelData, InvalidModelId,
+    InvalidModelRequest, InvalidModelResponse, InvalidModelSpecificEvent, InvalidProviderId,
+    InvalidToolRequest, InvalidUsage, ModelContinuation, ModelData, ModelEvent, ModelId,
+    ModelOutcome, ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
+    ToolRequest, Usage,
 };
 pub use tool_response::{InvalidToolOutcome, ToolOutcome, ToolResponse};
-pub use tools::{InvalidTools, Tool, ToolAvailability, ToolDefinition, ToolName, Tools};
+pub use tools::{
+    InvalidToolDefinition, InvalidTools, Tool, ToolAvailability, ToolDefinition, ToolName, Tools,
+};
 pub use turn_end::{InvalidTurnOutcome, TurnEnd, TurnOutcome};
 pub use turn_start::TurnStart;
 pub use user::{InvalidUser, User, UserContent};

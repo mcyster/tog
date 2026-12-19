@@ -25,7 +25,7 @@ impl ConversationEventRecord {
         &self.event
     }
 
-    pub fn ensure_valid(&self) -> Result<(), InvalidConversationEvent> {
+    pub(crate) fn ensure_valid(&self) -> Result<(), InvalidConversationEvent> {
         self.event.ensure_valid()
     }
 }

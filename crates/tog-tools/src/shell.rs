@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use tog_context::toolset::ToolRegistry;
 
-pub const DEFAULT_WAIT_SECONDS: u64 = 30;
-pub const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
-pub const DEFAULT_INLINE_OUTPUT_BYTES: u64 = 64 * 1024;
+const DEFAULT_WAIT_SECONDS: u64 = 30;
+const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
+const DEFAULT_INLINE_OUTPUT_BYTES: u64 = 64 * 1024;
 
 pub struct ShellTools;
 
@@ -30,7 +30,7 @@ impl ShellTools {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(crate) struct ShellExecuteParameters {
+struct ShellExecuteParameters {
     commands: String,
     #[serde(default)]
     shell_context_id: Option<String>,
@@ -43,7 +43,7 @@ pub(crate) struct ShellExecuteParameters {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-pub(crate) struct ShellExecuteResult {
+struct ShellExecuteResult {
     execution_id: String,
     stdout_stream_id: String,
     stderr_stream_id: String,
@@ -52,7 +52,7 @@ pub(crate) struct ShellExecuteResult {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(crate) struct ShellWaitParameters {
+struct ShellWaitParameters {
     execution_id: String,
     offset: u64,
     #[serde(default)]
@@ -62,17 +62,17 @@ pub(crate) struct ShellWaitParameters {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(crate) struct ShellCancelParameters {
+struct ShellCancelParameters {
     execution_id: String,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-pub(crate) struct ShellCancelResult {
+struct ShellCancelResult {
     cancelled: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(crate) struct StreamReadParameters {
+struct StreamReadParameters {
     stream_id: String,
     #[serde(default)]
     offset: Option<u64>,
@@ -83,14 +83,14 @@ pub(crate) struct StreamReadParameters {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-pub(crate) struct StreamReadResult {
+struct StreamReadResult {
     content: String,
     next_offset: u64,
     eof: bool,
 }
 
 #[derive(Clone, Debug, JsonSchema, Serialize)]
-pub(crate) struct ExecutionSnapshot {
+struct ExecutionSnapshot {
     output: String,
     next_offset: u64,
     output_eof: bool,
@@ -103,7 +103,7 @@ pub(crate) struct ExecutionSnapshot {
 
 #[derive(Clone, Copy, Debug, Default, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ExecutionStatus {
+enum ExecutionStatus {
     #[default]
     Running,
     Complete,
@@ -111,20 +111,20 @@ pub(crate) enum ExecutionStatus {
 
 #[derive(Clone, Copy, Debug, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub(crate) enum ShellExitStatus {
+enum ShellExitStatus {
     Exited { code: i32 },
     Signaled { signal: i32 },
 }
 
 #[derive(Clone, Debug, Eq, JsonSchema, PartialEq, Serialize)]
-pub(crate) struct ShellExecutionError {
+struct ShellExecutionError {
     kind: ShellExecutionErrorKind,
     message: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ShellExecutionErrorKind {
+enum ShellExecutionErrorKind {
     TimedOut,
     Cancelled,
     CaptureFailed,

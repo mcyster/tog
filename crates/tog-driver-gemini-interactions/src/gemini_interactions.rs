@@ -16,8 +16,8 @@ use tog::conversation::{
 };
 use tog::model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
 
-pub(crate) const PROVIDER_PAYLOAD_VERSION: u32 = 1;
-pub(crate) const THOUGHT_EVENT_TYPE: &str = "thought";
+const PROVIDER_PAYLOAD_VERSION: u32 = 1;
+const THOUGHT_EVENT_TYPE: &str = "thought";
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum GeminiInteractionsError {
@@ -213,7 +213,7 @@ fn is_context_limit_error(body: &str) -> bool {
         .is_some_and(|payload| is_context_limit_payload(&payload))
 }
 
-pub(crate) fn is_context_limit_payload(payload: &Value) -> bool {
+fn is_context_limit_payload(payload: &Value) -> bool {
     let error_code = payload
         .pointer("/error/code")
         .or_else(|| payload.pointer("/code"))
@@ -239,12 +239,12 @@ pub(crate) fn is_context_limit_payload(payload: &Value) -> bool {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum FailureStage {
+enum FailureStage {
     BeforeStream,
     DuringStream,
 }
 
-pub(crate) fn provider_failure(
+fn provider_failure(
     error: &GeminiInteractionsError,
     failure_stage: FailureStage,
 ) -> (FailureCategory, String) {
@@ -288,7 +288,7 @@ pub(crate) fn provider_failure(
     }
 }
 
-pub(crate) fn failed_outcome(category: FailureCategory, message: &str) -> ModelOutcome {
+fn failed_outcome(category: FailureCategory, message: &str) -> ModelOutcome {
     ModelOutcome::Failed {
         failure: OperationFailure::try_new(category, message.to_owned(), None)
             .expect("the terminal failure should be valid"),

@@ -24,7 +24,7 @@ const CONTENT_DELTA_EVENT_TYPE: &str = "content_delta";
 const THOUGHT_SUMMARY_DELTA_EVENT_TYPE: &str = "thought_summary_delta";
 const TOOL_CALL_ARGUMENTS_DELTA_EVENT_TYPE: &str = "tool_call_arguments_delta";
 
-pub(crate) fn model_output_stream(
+pub(super) fn model_output_stream(
     response_bytes: ResponseByteStream,
     model_request_id: ConversationEventId,
 ) -> ModelOutputStream {
@@ -117,7 +117,7 @@ pub(crate) fn model_output_stream(
     .boxed()
 }
 
-pub(crate) fn context_limit_stream(model_request_id: ConversationEventId) -> ModelOutputStream {
+pub(super) fn context_limit_stream(model_request_id: ConversationEventId) -> ModelOutputStream {
     terminal_only_stream(
         model_request_id,
         failed_outcome(
@@ -129,7 +129,7 @@ pub(crate) fn context_limit_stream(model_request_id: ConversationEventId) -> Mod
     )
 }
 
-pub(crate) fn failed_terminal_stream(
+pub(super) fn failed_terminal_stream(
     model_request_id: ConversationEventId,
     failure_stage: FailureStage,
     error: GeminiInteractionsError,

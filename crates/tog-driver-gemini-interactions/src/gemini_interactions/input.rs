@@ -10,7 +10,7 @@ use tog::conversation::{
 };
 use tog::conversation_event_store::ConversationEventRecord;
 
-pub(crate) fn interactions_input(
+pub(super) fn interactions_input(
     events: &[ConversationEventRecord],
     current_source: &ModelSource,
 ) -> Value {
@@ -117,12 +117,12 @@ fn replay_thought(
     Some(step)
 }
 
-pub(crate) fn is_text_content(value: &Value) -> bool {
+fn is_text_content(value: &Value) -> bool {
     value.get("type").and_then(Value::as_str) == Some("text")
         && value.get("text").and_then(Value::as_str).is_some()
 }
 
-pub(crate) fn provider_tool(definition: &ToolDefinition) -> Value {
+pub(super) fn provider_tool(definition: &ToolDefinition) -> Value {
     json!({
         "type": "function",
         "name": definition.name().as_str(),

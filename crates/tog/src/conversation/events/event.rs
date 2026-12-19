@@ -100,7 +100,7 @@ impl ConversationEvent {
         }
     }
 
-    pub fn ensure_valid(&self) -> Result<(), InvalidConversationEvent> {
+    pub(crate) fn ensure_valid(&self) -> Result<(), InvalidConversationEvent> {
         self.payload.ensure_valid()
     }
 }
