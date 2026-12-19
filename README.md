@@ -1,14 +1,16 @@
 # tog
 
 `tog` provides durable command-line conversations through OpenAI's Responses API,
-OpenRouter's OpenAI-compatible chat completions API, or OpenRouter's Responses API.
+OpenRouter's OpenAI-compatible chat completions API, OpenRouter's Responses API,
+or Google's Gemini Interactions API.
 
 ## Prerequisites
 
 The supported development environment uses [Nix](https://nixos.org/) with flakes
 enabled. You also need an API key for the driver you select: an OpenAI API key for
-the `openai` driver, or an OpenRouter API key for the `openrouter-completions`
-and `openrouter-responses` drivers.
+the `openai` driver, an OpenRouter API key for the `openrouter-completions`
+and `openrouter-responses` drivers, or a Google API key for the
+`gemini-interactions` driver.
 
 Enter the environment directly:
 
@@ -27,6 +29,7 @@ Set your API key in the current shell:
 ```console
 export OPENAI_API_KEY=...        # for the openai driver
 export OPENROUTER_API_KEY=...    # for the openrouter-completions driver
+export GEMINI_API_KEY=...        # for the gemini-interactions driver
 ```
 
 With direnv, you can instead put the exports in `.env` or `$HOME/.env.tog`; both files are loaded by the repository's `.envrc`.
@@ -56,6 +59,7 @@ model with `--model`, and select a driver with `--driver`:
 cargo run -- --model MODEL_NAME "Explain ownership in Rust"
 cargo run -- --driver openrouter-completions --model openrouter/auto "Explain ownership in Rust"
 cargo run -- --driver openrouter-responses "Explain ownership in Rust"
+cargo run -- --driver gemini-interactions "Explain ownership in Rust"
 ```
 
 Selecting the `openrouter-completions` driver uses the chat completions API and reads
@@ -63,7 +67,9 @@ Selecting the `openrouter-completions` driver uses the chat completions API and 
 driver's default model is `openrouter/auto`. Selecting the `openrouter-responses`
 driver uses the same credentials against OpenRouter's Responses API and defaults to
 `deepseek/deepseek-v4.1-flash`. It streams progress and provider-reported usage and
-cost on each model response.
+cost on each model response. Selecting the `gemini-interactions` driver uses Google's
+Interactions API, reads `GEMINI_API_KEY` (and an optional `TOG_GEMINI_BASE_URL`),
+defaults to `gemini-helium`, and streams progress and provider-reported usage.
 
 CLI verbosity defaults to `low`. It controls the model events described on
 standard error. Select `low`, `medium`, or `high` to print progressively more

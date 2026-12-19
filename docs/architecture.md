@@ -40,8 +40,8 @@ hold concrete tool and filesystem-store implementations; and `tog-cli` composes
 the `tog` executable. Each model-driver provider lives in its own crate: 
 `tog-driver-openai` for the OpenAI Responses API,
 `tog-driver-openrouter-completions` for OpenRouter's OpenAI-compatible chat
-completions API, and `tog-driver-openrouter-responses` for OpenRouter's Responses
-API.
+completions API, `tog-driver-openrouter-responses` for OpenRouter's Responses
+API, and `tog-driver-gemini-interactions` for Google's Gemini Interactions API.
 
 Within the workspace, `Conversation` defines the event model, `ModelDriver` its
 provider boundary, and each driver crate its concrete integration.

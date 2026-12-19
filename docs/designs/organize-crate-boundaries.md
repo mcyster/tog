@@ -19,6 +19,7 @@ extracted engine with explicitly supplied implementations. See the current
 | `tog-driver-openai` | The OpenAI Responses API model-driver provider |
 | `tog-driver-openrouter-completions` | The OpenRouter chat-completions model-driver provider |
 | `tog-driver-openrouter-responses` | The OpenRouter Responses-API model-driver provider |
+| `tog-driver-gemini-interactions` | The Gemini Interactions-API model-driver provider |
 | `tog-context` | Environment, session, workspace, and toolset; resolving the context and capabilities available for work |
 | `tog-engine` | Executing conversations: invoking models, dispatching tools, recording results, and coordinating lifecycle, cancellation, and retries |
 | `tog-tools` | Concrete tool implementations |

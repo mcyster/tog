@@ -291,6 +291,72 @@ fn configured_openrouter_command(
     command
 }
 
+struct MockGeminiServer {
+    base_url: String,
+    requests: Arc<Mutex<Vec<Value>>>,
+    server_thread: JoinHandle<()>,
+}
+
+impl MockGeminiServer {
+    fn start(responses: Vec<&'static str>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("the mock server should bind");
+        let address = listener
+            .local_addr()
+            .expect("the mock server address should be available");
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let thread_requests = Arc::clone(&requests);
+        let server_thread = thread::spawn(move || {
+            for response_body in responses {
+                let (mut stream, _) = listener.accept().expect("the mock server should accept");
+                let request = read_request(&stream);
+                thread_requests
+                    .lock()
+                    .expect("the request list should lock")
+                    .push(request);
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
+                    response_body.len(),
+                )
+                .expect("the mock response should write");
+            }
+        });
+        Self {
+            base_url: format!("http://{address}"),
+            requests,
+            server_thread,
+        }
+    }
+
+    fn finish(self) -> Vec<Value> {
+        self.server_thread
+            .join()
+            .expect("the mock server should stop cleanly");
+        Arc::try_unwrap(self.requests)
+            .expect("the request list should have one owner")
+            .into_inner()
+            .expect("the request list should unlock")
+    }
+}
+
+fn configured_gemini_command(server: &MockGeminiServer, data_directory: &PathBuf) -> Command {
+    let mut command = tog_command();
+    command
+        .env("GEMINI_API_KEY", "test-key")
+        .env("TOG_GEMINI_BASE_URL", &server.base_url)
+        .env("TOG_DATA_DIR", data_directory);
+    command
+}
+
+const GEMINI_ANSWER_STREAM: &str = concat!(
+    "event: interaction.created\ndata: {\"interaction\":{\"id\":\"v1_1\",\"status\":\"in_progress\",\"model\":\"gemini-helium\"},\"event_type\":\"interaction.created\"}\n\n",
+    "event: step.start\ndata: {\"index\":0,\"step\":{\"type\":\"model_output\"},\"event_type\":\"step.start\"}\n\n",
+    "event: step.delta\ndata: {\"index\":0,\"delta\":{\"type\":\"text\",\"text\":\"Hello\"},\"event_type\":\"step.delta\"}\n\n",
+    "event: step.stop\ndata: {\"index\":0,\"event_type\":\"step.stop\"}\n\n",
+    "event: interaction.completed\ndata: {\"interaction\":{\"id\":\"v1_1\",\"status\":\"completed\",\"usage\":{\"total_input_tokens\":8,\"total_output_tokens\":4,\"total_tokens\":12}},\"event_type\":\"interaction.completed\"}\n\n",
+    "event: done\ndata: [DONE]\n\n"
+);
+
 const OPENROUTER_CHAT_STREAM: &str = concat!(
     "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n",
     "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":1}}\n\n",
@@ -1005,6 +1071,58 @@ fn openrouter_responses_defaults_to_deepseek_flash() {
     assert!(standard_error.contains("## waiting for model deepseek/deepseek-v4.1-flash\n"));
     let requests = server.finish();
     assert_eq!(requests[0]["model"], "deepseek/deepseek-v4.1-flash");
+}
+
+#[test]
+fn gemini_interactions_defaults_to_gemini_helium_and_streams_an_answer() {
+    let server = MockGeminiServer::start(vec![GEMINI_ANSWER_STREAM]);
+    let data_directory = temporary_data_directory();
+
+    let command_output = configured_gemini_command(&server, &data_directory)
+        .args(["--driver", "gemini-interactions", "say", "hi"])
+        .output()
+        .expect("tog should run");
+
+    assert!(command_output.status.success());
+    assert_eq!(
+        String::from_utf8(command_output.stdout).expect("standard output should be UTF-8"),
+        "Hello\n"
+    );
+    let standard_error =
+        String::from_utf8(command_output.stderr.clone()).expect("standard error should be UTF-8");
+    assert!(standard_error.contains("## waiting for model gemini-helium\n"));
+    let conversation_id = reported_conversation_id(&command_output.stderr);
+    let events = persisted_events(&data_directory, &conversation_id);
+    assert!(
+        !events
+            .iter()
+            .any(|event| event["type"] == "model_specific_event"),
+        "the partial content must not be persisted"
+    );
+    let model_request = events
+        .iter()
+        .find(|event| event["type"] == "model_request")
+        .expect("the model request should be persisted");
+    assert_eq!(model_request["source"]["provider"], "gemini");
+    assert_eq!(model_request["source"]["model"], "gemini-helium");
+    let assistant = events
+        .iter()
+        .find(|event| event["type"] == "assistant_response")
+        .expect("the completed assistant output should be persisted");
+    assert_eq!(assistant["content"], "Hello");
+    let model_response = events
+        .iter()
+        .find(|event| event["type"] == "model_response")
+        .expect("the terminal model response should be persisted");
+    assert_eq!(model_response["usage"]["input_tokens"], 8);
+    assert_eq!(model_response["usage"]["output_tokens"], 4);
+    assert_eq!(model_response["usage"]["total_tokens"], 12);
+    let requests = server.finish();
+    assert_eq!(requests[0]["model"], "gemini-helium");
+    assert_eq!(requests[0]["stream"], true);
+    assert_eq!(requests[0]["store"], false);
+    assert_eq!(requests[0]["input"][0]["type"], "user_input");
+    assert_eq!(requests[0]["input"][0]["content"][0]["text"], "say hi");
 }
 
 #[test]
