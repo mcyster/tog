@@ -70,9 +70,6 @@ modules.
   module merely to make one of its types accessible.
 - Treat the types in public signatures and the capabilities returned by public
   methods as part of the external interface. Review these dependencies too.
-- A model-driver crate normally exposes its concrete driver, its construction
-  interface, and any errors the caller needs to handle. Protocol types, request
-  construction, and stream decoding are implementation details.
 
 Start types, functions, methods, fields, and modules private. Widen visibility only
 when an intended caller needs access as part of the component's contract.
