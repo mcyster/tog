@@ -11,6 +11,9 @@ use tog::asset_store::{
 
 use crate::private_directory;
 
+#[cfg(test)]
+mod tests;
+
 const ASSETS_DIRECTORY_NAME: &str = "assets";
 const METADATA_FILE_NAME: &str = "metadata.json";
 const CONTENT_FILE_NAME: &str = "content";

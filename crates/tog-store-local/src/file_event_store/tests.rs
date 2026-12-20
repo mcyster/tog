@@ -1,19 +1,22 @@
 use std::io::Write;
 use std::path::PathBuf;
+use std::str::FromStr;
 
 use schemars::json_schema;
 use serde_json::json;
 
-use super::{
-    ConversationEventRecord, ConversationEventStore, ConversationStoreError,
-    ConversationStoreLoadError, FileEventStore, log,
-};
-use crate::conversation::{
+use super::{FileEventStore, log};
+use tog::conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ConversationHistory, ConversationId, ConversationView, ModelData, ToolDefinition, ToolName,
-    ToolOutcome, ToolRequest, ToolResponse, User, UserContent,
+    ConversationHistory, ConversationId, ConversationView, ModelContinuation, ModelData, ModelId,
+    ModelOutcome, ModelRequest, ModelResponse, ModelSource, ProviderId, Tool, ToolAvailability,
+    ToolDefinition, ToolName, ToolOutcome, ToolRequest, ToolResponse, Tools, TurnEnd, TurnOutcome,
+    TurnStart, User, UserContent,
 };
-use crate::toolset::Toolset;
+use tog::conversation_event_store::{
+    ConversationEventRecord, ConversationEventStore, ConversationStoreError,
+    ConversationStoreLoadError,
+};
 
 fn temporary_store() -> FileEventStore {
     let directory = std::env::temp_dir().join(format!("tog-test-{}", uuid::Uuid::now_v7()));
@@ -86,29 +89,29 @@ fn event_store_assigns_canonical_envelope_metadata() {
     let first_event = &first_batch[0];
     let second_event = &second_batch[0];
 
-    assert_eq!(first_event.event.conversation_id(), conversation_id);
-    assert_eq!(first_event.position, 0);
+    assert_eq!(first_event.event().conversation_id(), conversation_id);
+    assert_eq!(first_event.position(), 0);
     assert_ne!(
-        first_event.event.timestamp(),
+        first_event.event().timestamp(),
         time::OffsetDateTime::UNIX_EPOCH
     );
-    assert_eq!(second_event.event.conversation_id(), conversation_id);
-    assert_eq!(second_event.position, 1);
+    assert_eq!(second_event.event().conversation_id(), conversation_id);
+    assert_eq!(second_event.position(), 1);
     assert_ne!(
-        second_event.event.timestamp(),
+        second_event.event().timestamp(),
         time::OffsetDateTime::UNIX_EPOCH
     );
-    assert_ne!(second_event.event.id(), first_event.event.id());
+    assert_ne!(second_event.event().id(), first_event.event().id());
 
     let events = store
         .load(conversation_id)
         .expect("the conversation should load");
-    assert_eq!(events[0].position, 0);
-    assert_eq!(events[1].position, 1);
+    assert_eq!(events[0].position(), 0);
+    assert_eq!(events[1].position(), 1);
     assert!(
         events
             .iter()
-            .all(|event| event.event.conversation_id() == conversation_id)
+            .all(|event| event.event().conversation_id() == conversation_id)
     );
     assert!(
         !store
@@ -132,9 +135,12 @@ fn event_identity_and_timestamp_survive_append_and_load() {
         .expect("the conversation should load");
 
     assert_eq!(loaded, appended);
-    assert_eq!(loaded[0].event.id(), appended[0].event.id());
-    assert_eq!(loaded[0].event.timestamp(), appended[0].event.timestamp());
-    assert_eq!(loaded[0].event.conversation_id(), conversation_id);
+    assert_eq!(loaded[0].event().id(), appended[0].event().id());
+    assert_eq!(
+        loaded[0].event().timestamp(),
+        appended[0].event().timestamp()
+    );
+    assert_eq!(loaded[0].event().conversation_id(), conversation_id);
 }
 
 #[test]
@@ -156,7 +162,7 @@ fn appending_an_event_batch_commits_its_events_in_order() {
     assert_eq!(
         appended
             .iter()
-            .map(|event| event.position)
+            .map(|event| event.position())
             .collect::<Vec<_>>(),
         [0, 1, 2]
     );
@@ -168,11 +174,10 @@ fn appending_an_event_batch_commits_its_events_in_order() {
 fn event_store_rejects_committed_positions_with_a_gap() {
     let store = temporary_store();
     let conversation_id = ConversationId::new();
-    let mut events = vec![
+    let events = vec![
         user_record(conversation_id, 0, "first"),
-        user_record(conversation_id, 1, "second"),
+        user_record(conversation_id, 2, "second"),
     ];
-    events[1].position = 2;
     std::fs::create_dir_all(store.conversation_directory(conversation_id))
         .expect("the conversation directory should be created");
     std::fs::write(
@@ -221,14 +226,14 @@ fn recovery_ignores_an_incomplete_trailing_batch() {
         .load(conversation_id)
         .expect("the committed log should load");
     assert_eq!(loaded.len(), 1);
-    assert_eq!(loaded[0].position, 0);
+    assert_eq!(loaded[0].position(), 0);
 
     store
         .append(conversation_id, vec![user_event(conversation_id, "after")])
         .expect("the torn tail should be discarded");
     let loaded = store.load(conversation_id).expect("the log should load");
     assert_eq!(loaded.len(), 2);
-    assert_eq!(loaded[1].position, 1);
+    assert_eq!(loaded[1].position(), 1);
 }
 
 #[test]
@@ -259,14 +264,14 @@ fn recovery_ignores_a_complete_transaction_without_a_commit_marker() {
         .load(conversation_id)
         .expect("the committed log should load");
     assert_eq!(loaded.len(), 1);
-    assert_eq!(loaded[0].position, 0);
+    assert_eq!(loaded[0].position(), 0);
 
     store
         .append(conversation_id, vec![user_event(conversation_id, "after")])
         .expect("the uncommitted transaction should be discarded");
     let loaded = store.load(conversation_id).expect("the log should load");
     assert_eq!(loaded.len(), 2);
-    assert_eq!(loaded[1].position, 1);
+    assert_eq!(loaded[1].position(), 1);
 }
 
 #[test]
@@ -296,11 +301,6 @@ fn corruption_inside_committed_history_is_rejected() {
 
 #[test]
 fn event_store_round_trips_tool_definitions_requests_and_responses() {
-    use crate::conversation::{
-        ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
-        ProviderId, TurnEnd, TurnOutcome, TurnStart,
-    };
-    use std::str::FromStr;
     let store = temporary_store();
     let conversation_id = ConversationId::new();
     let tool_definition = tool_definition("shell");
@@ -317,13 +317,13 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
             vec![ConversationEvent::new(
                 conversation_id,
                 ConversationEventPayload::TurnStart(TurnStart::new(
-                    Some(user_records[0].event.id()),
+                    Some(user_records[0].event().id()),
                     0,
                 )),
             )],
         )
         .expect("the turn start should persist");
-    let turn_id = turn_start[0].event.id();
+    let turn_id = turn_start[0].event().id();
     let model_request = store
         .append(
             conversation_id,
@@ -346,7 +346,7 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
             )],
         )
         .expect("the model request should persist");
-    let model_request_id = model_request[0].event.id();
+    let model_request_id = model_request[0].event().id();
     let tool_request_event = tool_request_event(model_request_id, r#"{ "command": "pwd" }"#);
     let records = store
         .append(
@@ -354,15 +354,16 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
             vec![
                 ConversationEvent::new(
                     conversation_id,
-                    ConversationEventPayload::Tools(
-                        Toolset::immediate(vec![tool_definition.clone()]).into_tools(),
-                    ),
+                    ConversationEventPayload::Tools(Tools::new(vec![Tool::new(
+                        tool_definition.clone(),
+                        ToolAvailability::Immediate,
+                    )])),
                 ),
                 ConversationEvent::new(conversation_id, tool_request_event.clone()),
             ],
         )
         .expect("the tool definitions and request should persist");
-    let tool_request_id = records[1].event.id();
+    let tool_request_id = records[1].event().id();
     store
         .append(
             conversation_id,
@@ -408,12 +409,13 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
     let tools = view.tools().expect("the tools should be declared");
     assert_eq!(tools.tools().len(), 1);
     assert_eq!(tools.tools()[0].definition().clone(), tool_definition);
-    let recorded_tool_request = conversation.events()[4].event.payload();
+    let recorded_tool_request = conversation.events()[4].event().payload();
     assert!(matches!(
         recorded_tool_request,
-        ConversationEventPayload::ToolRequest(request) if request == &tool_request_payload(&tool_request_event)
+        ConversationEventPayload::ToolRequest(request)
+            if request == &tool_request_payload(&tool_request_event)
     ));
-    let tool_response = conversation.events()[5].event.payload();
+    let tool_response = conversation.events()[5].event().payload();
     assert!(matches!(
         tool_response,
         ConversationEventPayload::ToolResponse(response)
@@ -421,7 +423,7 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
     ));
 }
 
-fn tool_request_payload(content: &ConversationEventPayload) -> crate::conversation::ToolRequest {
+fn tool_request_payload(content: &ConversationEventPayload) -> tog::conversation::ToolRequest {
     let ConversationEventPayload::ToolRequest(request) = content else {
         panic!("the content should be a tool request");
     };
@@ -429,12 +431,13 @@ fn tool_request_payload(content: &ConversationEventPayload) -> crate::conversati
 }
 
 fn timestamp(event: ConversationEvent, day: u64) -> ConversationEvent {
-    ConversationEvent::at(
-        event.conversation_id(),
-        event.id(),
-        time::OffsetDateTime::UNIX_EPOCH + time::Duration::days(day as i64),
-        event.payload().clone(),
-    )
+    let mut value = serde_json::to_value(&event).expect("the event should serialize");
+    let timestamp = time::OffsetDateTime::UNIX_EPOCH + time::Duration::days(day as i64);
+    let formatted = timestamp
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("the timestamp should format");
+    value["timestamp"] = json!(formatted);
+    serde_json::from_value(value).expect("the event should reconstruct")
 }
 
 #[test]

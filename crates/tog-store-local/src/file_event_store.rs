@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 mod log;
 
+#[cfg(test)]
+mod tests;
+
 use tog::conversation::{ConversationEvent, ConversationId};
 use tog::conversation_event_store::{
     ConversationEventRecord, ConversationEventStore, ConversationStoreAppendError,
