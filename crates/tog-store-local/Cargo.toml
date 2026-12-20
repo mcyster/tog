@@ -13,7 +13,7 @@ uuid = { version = "1.18", features = ["serde", "v7"] }
 
 [dev-dependencies]
 schemars = { version = "1.2", features = ["derive"] }
-time = { version = "0.3", features = ["serde", "serde-well-known"] }
+time = { version = "0.3", features = ["formatting", "serde", "serde-well-known"] }
 
 [lints]
 workspace = true

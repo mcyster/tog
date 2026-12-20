@@ -3,8 +3,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use super::asset::{AssetId, MimeType};
-use super::{AssetStore, AssetStoreLoadError, FileAssetStore};
+use super::FileAssetStore;
+use tog::asset_store::{AssetId, AssetStore, AssetStoreError, AssetStoreLoadError, MimeType};
 
 fn temporary_store() -> FileAssetStore {
     let directory = std::env::temp_dir().join(format!("tog-asset-test-{}", uuid::Uuid::now_v7()));
@@ -203,12 +203,10 @@ fn asset_store_discards_corrupt_metadata_as_corruption() {
 
     assert!(matches!(
         store.metadata(asset_id),
-        Err(AssetStoreLoadError::Store(
-            super::AssetStoreError::CorruptData
-        ))
+        Err(AssetStoreLoadError::Store(AssetStoreError::CorruptData))
     ));
     let error = store
         .list()
         .expect_err("corrupt metadata should fail the listing");
-    assert!(matches!(error, super::AssetStoreError::CorruptData));
+    assert!(matches!(error, AssetStoreError::CorruptData));
 }
