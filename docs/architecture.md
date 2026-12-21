@@ -59,6 +59,17 @@ adopt` reattaches a terminal to an earlier session, and `tog :conversation use`
 changes only the selected conversation. The existing engine type keeps its
 coordinating role; reconciling its name is separate work.
 
+The session store exposes primitive operations and composes convenience
+operations from them. `get`, `find`, `adopt`, `create`, and `edit` are the
+primitives: `find` and `get` have no side effects, `adopt` binds a key to an
+existing session, and `create` and `edit` return a `SessionBuilder` describing
+intended changes that are applied at `save`. `get_or_create` composes
+`find`, `create`, and `adopt`, and is the single place that owns the
+resolve-or-create lifecycle, including protection against Unix session ID
+reuse. This keeps lifecycle policy out of the CLI and out of individual
+storage implementations, and it lets a future storage implementation apply a
+single attribute change without rewriting unrelated state.
+
 Daemon scheduling, automatic recovery and retries,
 and concurrent tool dispatch remain planned work.
 

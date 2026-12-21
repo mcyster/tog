@@ -1,8 +1,10 @@
 use std::io;
 use std::path::PathBuf;
 
-use tog::conversation::ConversationId;
-use tog_context::session::{Session, SessionId, SessionKey, SessionStore, SessionStoreError};
+use tog_context::session::{
+    Session, SessionChange, SessionId, SessionKey, SessionPersister, SessionStore,
+    SessionStoreError,
+};
 
 mod record;
 
@@ -11,9 +13,7 @@ mod tests;
 
 use crate::private_directory;
 
-use record::{
-    binding_path, read_binding, read_session, session_path, write_binding, write_session,
-};
+use record::{binding_path, read_binding, read_session, write_binding, write_session};
 
 const SESSIONS_DIRECTORY_NAME: &str = "sessions";
 const BINDINGS_DIRECTORY_NAME: &str = "bindings";
@@ -29,56 +29,66 @@ impl FileSessionStore {
         private_directory::create(&root_directory.join(BINDINGS_DIRECTORY_NAME))?;
         Ok(Self { root_directory })
     }
+
+    fn session_path(&self, session_id: SessionId) -> PathBuf {
+        record::session_path(&self.root_directory, session_id)
+    }
 }
 
-impl SessionStore for FileSessionStore {
-    fn resolve(&self, key: &SessionKey) -> Result<Session, SessionStoreError> {
-        match read_binding(&binding_path(&self.root_directory, key))? {
-            Some(binding) if binding.key == *key => {
-                match read_session(&session_path(&self.root_directory, binding.session_id))? {
-                    Some(session) => Ok(session),
-                    None => self.create_session_for_binding(key),
-                }
-            }
-            _ => self.create_session_for_binding(key),
-        }
+impl SessionPersister for FileSessionStore {
+    fn persist_creation(
+        &self,
+        change: Option<SessionChange>,
+    ) -> Result<Session, SessionStoreError> {
+        let session = Session::new(SessionId::new(), None);
+        let updated = apply_change(&session, change);
+        write_session(&self.session_path(updated.id()), &updated)?;
+        Ok(updated)
     }
 
-    fn adopt(&self, key: &SessionKey, session_id: SessionId) -> Result<Session, SessionStoreError> {
-        let Some(session) = read_session(&session_path(&self.root_directory, session_id))? else {
-            return Err(SessionStoreError::SessionNotFound(session_id));
-        };
-        write_binding(
-            &binding_path(&self.root_directory, key),
-            key.clone(),
-            session_id,
-        )?;
-        Ok(session)
-    }
-
-    fn update_current_conversation(
+    fn persist_modification(
         &self,
         session_id: SessionId,
-        conversation_id: Option<ConversationId>,
+        change: Option<SessionChange>,
     ) -> Result<Session, SessionStoreError> {
-        let Some(session) = read_session(&session_path(&self.root_directory, session_id))? else {
+        let Some(current) = read_session(&self.session_path(session_id))? else {
             return Err(SessionStoreError::SessionNotFound(session_id));
         };
-        let updated = Session::new(session.id(), conversation_id);
-        write_session(&session_path(&self.root_directory, session_id), &updated)?;
+        let updated = apply_change(&current, change);
+        write_session(&self.session_path(session_id), &updated)?;
         Ok(updated)
     }
 }
 
-impl FileSessionStore {
-    fn create_session_for_binding(&self, key: &SessionKey) -> Result<Session, SessionStoreError> {
-        let session = Session::new(SessionId::new(), None);
-        write_session(&session_path(&self.root_directory, session.id()), &session)?;
-        write_binding(
-            &binding_path(&self.root_directory, key),
-            key.clone(),
-            session.id(),
-        )?;
-        Ok(session)
+impl SessionStore for FileSessionStore {
+    fn get(&self, id: SessionId) -> Result<Option<Session>, SessionStoreError> {
+        Ok(read_session(&self.session_path(id))?)
     }
+
+    fn find(&self, key: &SessionKey) -> Result<Option<Session>, SessionStoreError> {
+        let Some(binding) = read_binding(&binding_path(&self.root_directory, key))? else {
+            return Ok(None);
+        };
+        if binding.key != *key {
+            return Ok(None);
+        }
+        Ok(read_session(&self.session_path(binding.session_id))?)
+    }
+
+    fn adopt(&self, key: &SessionKey, id: SessionId) -> Result<(), SessionStoreError> {
+        let Some(_) = read_session(&self.session_path(id))? else {
+            return Err(SessionStoreError::SessionNotFound(id));
+        };
+        write_binding(&binding_path(&self.root_directory, key), key.clone(), id)?;
+        Ok(())
+    }
+}
+
+fn apply_change(session: &Session, change: Option<SessionChange>) -> Session {
+    let current_conversation = match change {
+        None => session.current_conversation(),
+        Some(SessionChange::CurrentConversation(conversation_id)) => Some(conversation_id),
+        Some(SessionChange::ClearCurrentConversation) => None,
+    };
+    Session::new(session.id(), current_conversation)
 }

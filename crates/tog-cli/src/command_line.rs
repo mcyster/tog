@@ -18,7 +18,7 @@ use tog::conversation_event_store::{
 };
 use tog::model_driver::ModelDriver;
 use tog_context::environment::Environment;
-use tog_context::session::{Session, SessionKey, SessionStore, UnixSessionKey};
+use tog_context::session::{Session, SessionKey, SessionStore, UnixSessionKey, get_or_create};
 use tog_context::toolset::ToolRegistry;
 use tog_driver_gemini_interactions::GeminiInteractionsModelDriver;
 use tog_driver_openai::OpenAiModelDriver;
@@ -115,10 +115,11 @@ impl CommandLine {
                 if override_conversation.is_none()
                     && resolved.session.current_conversation().is_none()
                 {
-                    resolved.session_store.update_current_conversation(
-                        resolved.session.id(),
-                        Some(conversation_session.id()),
-                    )?;
+                    resolved
+                        .session_store
+                        .edit(resolved.session.id())
+                        .current_conversation(conversation_session.id())
+                        .save()?;
                 }
                 eprintln!("#> session {}", resolved.session.id());
                 eprintln!("#> conversation {}", conversation_session.id());
@@ -188,16 +189,19 @@ impl CommandLine {
                     }
                     ConversationCommand::Use(arguments) => {
                         require_conversation(&event_store, arguments.conversation_id)?;
-                        resolved.session_store.update_current_conversation(
-                            resolved.session.id(),
-                            Some(arguments.conversation_id),
-                        )?;
+                        resolved
+                            .session_store
+                            .edit(resolved.session.id())
+                            .current_conversation(arguments.conversation_id)
+                            .save()?;
                         Ok(CommandOutcome::ConversationSelectionUpdated)
                     }
                     ConversationCommand::New(_) => {
                         resolved
                             .session_store
-                            .update_current_conversation(resolved.session.id(), None)?;
+                            .edit(resolved.session.id())
+                            .clear_current_conversation()
+                            .save()?;
                         Ok(CommandOutcome::ConversationSelectionCleared)
                     }
                 }
@@ -212,12 +216,12 @@ impl CommandLine {
                         Ok(CommandOutcome::SessionReported)
                     }
                     SessionCommand::Adopt(arguments) => {
-                        let session = resolved
+                        resolved
                             .session_store
                             .adopt(&resolved.session_key, arguments.session_id)?;
                         let standard_output = io::stdout();
                         let mut standard_output = standard_output.lock();
-                        writeln!(standard_output, "{}", session.id())?;
+                        writeln!(standard_output, "{}", arguments.session_id)?;
                         Ok(CommandOutcome::SessionAdopted)
                     }
                 }
@@ -281,7 +285,7 @@ impl ResolvedTerminal {
     fn try_from_process(data_directory: &Path) -> ConversationSessionResult<Self> {
         let session_key = SessionKey::UnixSession(UnixSessionKey::try_from_process()?);
         let session_store = FileSessionStore::new(data_directory.to_path_buf())?;
-        let session = session_store.resolve(&session_key)?;
+        let session = get_or_create(&session_store, &session_key)?;
         Ok(Self {
             session_key,
             session,

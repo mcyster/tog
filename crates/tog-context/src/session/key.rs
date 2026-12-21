@@ -8,7 +8,7 @@ pub(in crate::session) use unix::{parse_session_id, parse_start_time};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionKey {
     UnixSession(UnixSessionKey),
@@ -30,7 +30,7 @@ impl Display for SessionKey {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub struct UnixSessionKey {
     session_id: u32,
     boot_id: String,
