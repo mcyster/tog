@@ -28,9 +28,15 @@ later. Only the code that resolves a key needs to understand its origin.
 
 On Linux, start with the Unix session ID so a wrapper such as `cargo run`
 can share the terminal's selection. Numeric IDs can recur. Store the boot ID
-and session leader's start time with the binding. If either changes, treat
-the key as a new binding. Never resume a conversation through a binding
-whose identity tog cannot verify.
+and session leader's start time with the binding. Reuse the binding automatically
+only when both values match.
+
+Treat a recycled Unix session ID like a new one. Start a fresh tog session
+with no current conversation. Keep the earlier tog session available so
+the user can explicitly adopt it by its tog session ID. Adoption binds the
+current terminal to that session, including its current selection. By
+contrast, `tog :conversation use ID` changes only the conversation selected
+in the terminal's existing session.
 
 Each CLI invocation supplies its working directory, environment and available
 tools. Selecting a conversation in another terminal leaves those inputs local
@@ -46,7 +52,8 @@ selection across invocations.
 
 1. **Resolve a session.** Store bindings and sessions separately under the
    tog data directory. Verify that repeated invocations find the same session
-   and that a reused Unix ID cannot recover an old selection.
+   while a recycled Unix ID starts fresh. Verify that explicit adoption
+   restores the earlier session and its selection across invocations.
 2. **Continue by default.** Open the selected conversation. If none is
    selected, create one on the first turn and remember it once it exists
    in storage. Keep `--conversation ID` as a one-turn override. Report a
@@ -66,12 +73,16 @@ selection across invocations.
 | `tog :conversation use ID` | Verify the conversation exists before changing this session's selection. |
 | `tog :conversation new` | Clear this session's selection. The next default turn starts a conversation. |
 
-## Open choice
+## Open issues
 
 Scripts can share a Unix session with the calling shell. Decide how scripts
 opt into or out of continuity before changing the default. Preserve the
 ability to pipe a response from an interactive invocation. Redirecting
 standard output alone should never change the conversation.
+
+Revisit the engine name `ConversationSession` separately. Decide whether
+to rename it to reflect its role in executing turns. Reserve `Session` for
+continuity across interactions. This plan leaves the engine API unchanged.
 
 Sharing history raises a separate question about simultaneous turns.
 This plan covers independent selections and sequential turns. It leaves
