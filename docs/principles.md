@@ -10,16 +10,60 @@ give concrete coding conventions.
 Apply these priorities in order: readability and understandability, correctness
 through strong types, then simplicity.
 
-### Anchor the design in clear contracts
+### Understand the concepts
+
+Ask “What is this?” before “Where does the code belong?” Describe each
+concept in one sentence using the language of the problem, without naming
+a caller or module. Explain how the concepts relate and what distinction
+in the problem makes each one necessary.
+
+A requirement can reveal a concept the existing code has never named.
+It can also reveal two names for the same thing. Moving code between
+existing modules leaves both questions open.
+
+### Design top down
+
+Start at the highest level affected by a requirement. Identify the decision
+that changes, who owns it, and what other components need from that owner.
+Access to the data needed for a decision gives a component no special claim
+to that responsibility.
 
 Define clear interfaces and package responsibilities that let a reader understand
 a concept before exploring its implementation. Make the important relationships
 and dependency boundaries visible. Reveal detail progressively: the system's
 shape, a component's contract, then its mechanics.
 
-Use these contracts to guide implementation and change. Judge packaging by how
-well it supports that understanding; extra layers and files must earn the
-navigation they require.
+### Preserve conceptual integrity
+
+Describe what an abstraction represents without recounting the request that
+introduced it. When a requirement no longer fits, ask whether the concept has
+changed, whether it combines distinct responsibilities, or whether the work
+belongs elsewhere. An existing exception may be evidence of a misplaced
+responsibility.
+
+Give architecture priority over diff size. Choose the smallest change that
+leaves responsibilities in the right place, even when that means revising a
+contract and its callers together. For changes that span several components,
+plan the whole design and deliver it in steps that each preserve working
+behavior and can be verified independently. Keep unrelated cleanup separate.
+
+### Minimize knowledge
+
+Ask what each component needs to know to do its job. Keep implementation
+decisions private. When another component owns a decision, pass its result
+to the consumer. The consumer should be able to act without reconstructing
+how the owner reached it.
+
+### Give shared concepts one vocabulary
+
+Define each shared concept in its own terms. Translate integration-specific
+terms at the integration boundary. Dependencies point inward from each
+integration to the shared contract.
+
+Can you explain each shared field and branch without naming a caller?
+If you cannot, revisit the concepts before moving the code. A single
+caller is a reason to ask the question. What the field means determines
+who owns it.
 
 ### Let the code explain itself
 
@@ -38,6 +82,10 @@ Spend the reasoning effort needed to make the result easy for human collaborator
 to understand, assess, and extend. Find the underlying principles and revise the
 work until the connections are clear. Saving the author effort by transferring
 that work to the reader is not simplicity.
+
+Judge simplicity across the whole change. What can a reader now understand
+in isolation? A new layer earns its place when the knowledge it removes
+outweighs the extra concepts and interactions a reader must follow.
 
 Use types to enforce meaningful distinctions and invariants. Prefer conventional
 representations and direct interfaces. Build for current requirements and
