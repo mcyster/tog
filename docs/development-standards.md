@@ -88,6 +88,12 @@ when an intended caller needs access as part of the component's contract.
 
 ## Responsibility and Encapsulation
 
+Start with the [design principles](principles.md#design-top-down). In the plan
+or working proposal, explain which component owns each affected decision,
+why it belongs there, and which results cross the boundary. Check the design
+by asking which consumers would need to change if the owner changed how it
+reached the same decision.
+
 Design the caller's object model before choosing implementation machinery. For
 each significant new or revised component, state what it represents, what it
 owns, and what its callers need to observe or do. Show the smallest caller-facing

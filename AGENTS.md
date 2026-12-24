@@ -37,7 +37,7 @@ Follow the ordered priorities and tradeoff guidance in
 
 - Organize the reading path from crate interface to component contract, then implementation and supporting mechanics. Make the implemented traits and their implementations easy to find.
 - Apply the responsibility and encapsulation rules in `docs/development-standards.md` to internal components as well as external APIs.
-- Before implementing a significant new or revised component, state its purpose, ownership, smallest caller-facing interface, and one usage example. Reuse an agreed contract; do not add an unnecessary approval step.
+- Before changing an abstraction, describe the resulting design in the plan or working proposal. Explain who owns each affected decision, why, and what its consumers need to know. Then show the smallest caller-facing interface and one usage example for each significant new or revised component. Reuse an agreed contract without an extra approval step.
 - Expose only the concept's operations and read-only attributes. Keep implementation steps private. Private fields, narrower visibility, renamed types, and file splits alone do not establish encapsulation.
 - Separate object state from per-operation results. Tool-response schemas, read offsets, excerpts, and presentation limits must not define the underlying object's model.
 - Put creation with the responsible creator. Keep process and task machinery behind the contract unless managing that machinery is the concept's purpose.
@@ -96,7 +96,7 @@ Follow the ordered priorities and tradeoff guidance in
 ## Change Discipline
 
 - Make repository changes in a linked git worktree on a branch and submit them through a pull request. Do not commit directly to the default branch.
-- Make the smallest complete change that satisfies the requirement.
+- Preserve architectural boundaries before minimizing diff size. Make the smallest complete change that puts each responsibility with its owner.
 - Treat exploratory ideas and future possibilities as non-requirements until explicitly accepted.
 - Do not add speculative compatibility, configuration, abstractions, or extension points.
 - When feedback changes ownership, lifetime, output hierarchy, or failure semantics, restate the complete boundary and remove invalid abstractions instead of layering another type onto them.
