@@ -37,7 +37,9 @@ Follow the ordered priorities and tradeoff guidance in
 
 - Organize the reading path from crate interface to component contract, then implementation and supporting mechanics. Make the implemented traits and their implementations easy to find.
 - Apply the responsibility and encapsulation rules in `docs/development-standards.md` to internal components as well as external APIs.
-- Before changing an abstraction, describe the resulting design in the plan or working proposal. Explain who owns each affected decision, why, and what its consumers need to know. Then show the smallest caller-facing interface and one usage example for each significant new or revised component. Reuse an agreed contract without an extra approval step.
+- Before proposing where code belongs, define each affected concept in one sentence without naming a caller or module. Explain what makes it distinct and how it relates to the others.
+- When introducing or changing the conceptual model, present the design in the plan or working proposal and get agreement before implementation. Reuse an agreed model without another approval step.
+- Explain who owns each affected decision, why, and what its consumers need to know. Before implementing a significant new or revised component, show its smallest caller-facing interface and one usage example.
 - Expose only the concept's operations and read-only attributes. Keep implementation steps private. Private fields, narrower visibility, renamed types, and file splits alone do not establish encapsulation.
 - Separate object state from per-operation results. Tool-response schemas, read offsets, excerpts, and presentation limits must not define the underlying object's model.
 - Put creation with the responsible creator. Keep process and task machinery behind the contract unless managing that machinery is the concept's purpose.

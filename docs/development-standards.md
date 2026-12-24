@@ -88,8 +88,13 @@ when an intended caller needs access as part of the component's contract.
 
 ## Responsibility and Encapsulation
 
-Start with the [design principles](principles.md#design-top-down). In the plan
-or working proposal, explain which component owns each affected decision,
+Start with the [concepts](principles.md#understand-the-concepts). If the
+proposal only moves code, ask what distinction in the problem explains the
+move. Consider whether a responsibility belongs to an existing concept,
+reveals an unnamed concept, or can disappear altogether. Agree on changes
+to the conceptual model before implementation.
+
+In the plan or working proposal, explain which component owns each decision,
 why it belongs there, and which results cross the boundary. Check the design
 by asking which consumers would need to change if the owner changed how it
 reached the same decision.

@@ -10,6 +10,22 @@ give concrete coding conventions.
 Apply these priorities in order: readability and understandability, correctness
 through strong types, then simplicity.
 
+### Understand the concepts
+
+Ask “What is this?” before “Where does the code belong?” Describe each
+concept in one sentence using the language of the problem, without naming
+a caller or module. Explain how the concepts relate and what distinction
+in the problem makes each one necessary.
+
+A turn is the work of responding to a request. A model call is one attempt
+to obtain a response from a model. A single turn can span several calls
+when a model asks for a tool result. Completing a call can leave the turn
+unfinished.
+
+A requirement can reveal a concept the existing code has never named.
+It can also reveal two names for the same thing. Moving code between
+existing modules leaves both questions open.
+
 ### Design top down
 
 Start at the highest level affected by a requirement. Identify the decision
@@ -32,7 +48,9 @@ responsibility.
 
 Give architecture priority over diff size. Choose the smallest change that
 leaves responsibilities in the right place, even when that means revising a
-contract and its callers together. Keep unrelated cleanup out of the change.
+contract and its callers together. For changes that span several components,
+plan the whole design and deliver it in steps that each preserve working
+behavior and can be verified independently. Keep unrelated cleanup separate.
 
 ### Minimize knowledge
 
@@ -54,8 +72,9 @@ terms at the integration boundary. Dependencies point inward from each
 integration to the shared contract.
 
 Can you explain each shared field and branch without naming a caller?
-A field used by one caller warrants that question. Ownership depends on
-what the field means, even if only one caller needs it today.
+If you cannot, revisit the concepts before moving the code. A single
+caller is a reason to ask the question. What the field means determines
+who owns it.
 
 ### Let the code explain itself
 
