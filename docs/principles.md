@@ -17,11 +17,6 @@ concept in one sentence using the language of the problem, without naming
 a caller or module. Explain how the concepts relate and what distinction
 in the problem makes each one necessary.
 
-A turn is the work of responding to a request. A model call is one attempt
-to obtain a response from a model. A single turn can span several calls
-when a model asks for a tool result. Completing a call can leave the turn
-unfinished.
-
 A requirement can reveal a concept the existing code has never named.
 It can also reveal two names for the same thing. Moving code between
 existing modules leaves both questions open.
@@ -58,12 +53,6 @@ Ask what each component needs to know to do its job. Keep implementation
 decisions private. When another component owns a decision, pass its result
 to the consumer. The consumer should be able to act without reconstructing
 how the owner reached it.
-
-For example, a model driver interprets the provider's response and reports
-whether the turn should continue. Execution owns the work that follows.
-If the provider changes how it signals completion, only its driver should
-need to change. Execution should never have to infer completion from
-assistant text or the absence of tool requests.
 
 ### Give shared concepts one vocabulary
 
