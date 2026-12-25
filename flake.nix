@@ -24,6 +24,7 @@
             packageSet.rust-analyzer
             packageSet.rustc
             packageSet.rustfmt
+            packageSet.util-linux
           ];
 
           shellHook = ''

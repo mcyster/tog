@@ -42,11 +42,36 @@ Start a conversation without installing the binary:
 cargo run -- "Explain ownership in Rust"
 ```
 
-The command writes progress, the conversation ID, and a description of each
-committed event to standard error. Model-event messages (like reasoning steps)
-are admitted by the selected verbosity. The assistant response is written to
-standard output, so the final result can be piped or redirected on its own.
-Continue the conversation with that ID:
+The command writes progress, the session ID, the conversation ID, and a
+description of each committed event to standard error. Model-event messages
+(like reasoning steps) are admitted by the selected verbosity. The assistant
+response is written to standard output, so the final result can be piped or
+redirected on its own.
+
+Each terminal remembers its current conversation. Repeated invocations in the
+same terminal continue the same discussion, even across directories:
+
+```console
+cargo run -- "Explain ownership in Rust"
+cd crates/tog-engine
+cargo run -- "What happens after that driver returns?"
+```
+
+The second prompt continues the first conversation while its tools run in the
+new directory. A second terminal starts fresh. Inspect and change the selection
+with the `:conversation` commands, and adopt a whole session with the `:session`
+commands:
+
+```console
+cargo run -- :conversation current
+cargo run -- :conversation list
+cargo run -- :conversation use cnv_019...
+cargo run -- :conversation new
+cargo run -- :session current
+cargo run -- :session adopt ses_019...
+```
+
+Continue a specific conversation for one turn without changing the selection:
 
 ```console
 cargo run -- --conversation cnv_019... "Show an example"
@@ -88,7 +113,7 @@ help.
 
 Dump a conversation log to standard output as JSON Lines, one stored record per
 line, including command records and extension events. Without an identifier, the
-most recently active conversation is dumped:
+session's selected conversation is dumped:
 
 ```console
 cargo run -- :log
@@ -149,14 +174,23 @@ Outside the development environment, place the binary in a directory on your `PA
 
 ## Data
 
-Conversation events and assets are stored in the first available location:
+Conversation events, assets, sessions, and session bindings are stored in the
+first available location:
 
 1. `$TOG_DATA_DIR`
 2. `$XDG_DATA_HOME/tog`
 3. `$HOME/.local/share/tog`
 
-Conversation logs live under `conversations/` and immutable assets under
-`assets/`.
+Conversation logs live under `conversations/`, immutable assets under `assets/`,
+session records under `sessions/`, and terminal-to-session bindings under
+`bindings/`.
+
+A binding maps a Unix session key (with the boot ID and the session leader's
+start time for verification) to a tog session. When a Unix session ID is
+recycled, the binding starts fresh; `tog :session adopt` reattaches a terminal
+to an earlier session. The session model itself does not depend on how a key is
+resolved, so other key types, such as web sessions or Slack threads, can later
+bind the same way.
 
 The current semantic event schema is a clean break from the earlier agent-run-based prototype. Existing prototype conversations are not migrated.
 

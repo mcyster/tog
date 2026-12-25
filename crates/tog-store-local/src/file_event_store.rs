@@ -2,16 +2,17 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use time::OffsetDateTime;
+use tog::conversation::{ConversationEvent, ConversationEventPayload, ConversationId};
+use tog::conversation_event_store::{
+    ConversationEventRecord, ConversationEventStore, ConversationStoreAppendError,
+    ConversationStoreError, ConversationStoreLoadError, ConversationSummary,
+};
+
 mod log;
 
 #[cfg(test)]
 mod tests;
-
-use tog::conversation::{ConversationEvent, ConversationId};
-use tog::conversation_event_store::{
-    ConversationEventRecord, ConversationEventStore, ConversationStoreAppendError,
-    ConversationStoreError, ConversationStoreLoadError,
-};
 
 use crate::private_directory;
 
@@ -49,24 +50,23 @@ impl ConversationEventStore for FileEventStore {
     }
 
     fn latest_id(&self) -> Result<Option<ConversationId>, ConversationStoreError> {
-        let conversations_directory = self.root_directory.join(CONVERSATIONS_DIRECTORY_NAME);
-        let mut latest_event: Option<ConversationEventRecord> = None;
-        for directory_entry in fs::read_dir(&conversations_directory)? {
-            let directory_entry = directory_entry?;
-            if !directory_entry.file_type()?.is_dir() {
-                continue;
-            }
-            let Some(last_event) = read_last_event(&directory_entry.path())? else {
-                continue;
-            };
-            if latest_event
-                .as_ref()
-                .is_none_or(|current| last_event.event().timestamp() > current.event().timestamp())
-            {
-                latest_event = Some(last_event);
-            }
-        }
-        Ok(latest_event.map(|event| event.event().conversation_id()))
+        Ok(self
+            .conversation_descriptors()?
+            .into_iter()
+            .max_by_key(|descriptor| descriptor.last_timestamp)
+            .map(|descriptor| descriptor.conversation_id))
+    }
+
+    fn conversation_summaries(&self) -> Result<Vec<ConversationSummary>, ConversationStoreError> {
+        let mut descriptors = self.conversation_descriptors()?;
+        descriptors.sort_by_key(|descriptor| descriptor.last_timestamp);
+        descriptors.reverse();
+        Ok(descriptors
+            .into_iter()
+            .map(|descriptor| {
+                ConversationSummary::new(descriptor.conversation_id, descriptor.first_user_text)
+            })
+            .collect())
     }
 
     fn append(
@@ -103,8 +103,45 @@ fn commit_batch(
     }
 }
 
-fn read_last_event(conversation_directory: &Path) -> io::Result<Option<ConversationEventRecord>> {
-    Ok(log::read(conversation_directory)?.and_then(|log| log.events.into_iter().last()))
+struct ConversationDescriptor {
+    conversation_id: ConversationId,
+    last_timestamp: OffsetDateTime,
+    first_user_text: String,
+}
+
+impl FileEventStore {
+    fn conversation_descriptors(
+        &self,
+    ) -> Result<Vec<ConversationDescriptor>, ConversationStoreError> {
+        let conversations_directory = self.root_directory.join(CONVERSATIONS_DIRECTORY_NAME);
+        let mut descriptors = Vec::new();
+        for directory_entry in fs::read_dir(&conversations_directory)? {
+            let directory_entry = directory_entry?;
+            if !directory_entry.file_type()?.is_dir() {
+                continue;
+            }
+            let Some(log) = log::read(&directory_entry.path())? else {
+                continue;
+            };
+            let Some(last_event) = log.events.last() else {
+                continue;
+            };
+            let first_user_text = log
+                .events
+                .iter()
+                .find_map(|record| match record.event().payload() {
+                    ConversationEventPayload::User(user) => Some(user.describe()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            descriptors.push(ConversationDescriptor {
+                conversation_id: last_event.event().conversation_id(),
+                last_timestamp: last_event.event().timestamp(),
+                first_user_text,
+            });
+        }
+        Ok(descriptors)
+    }
 }
 
 fn validate_existing_events(

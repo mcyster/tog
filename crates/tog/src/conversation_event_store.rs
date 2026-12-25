@@ -1,5 +1,6 @@
 mod error;
 mod record;
+mod summary;
 
 use std::io;
 
@@ -23,12 +24,16 @@ pub trait ConversationEventStore {
 
     fn latest_id(&self) -> Result<Option<ConversationId>, ConversationStoreError>;
 
+    fn conversation_summaries(&self) -> Result<Vec<ConversationSummary>, ConversationStoreError>;
+
     fn append(
         &self,
         id: ConversationId,
         events: Vec<ConversationEvent>,
     ) -> Result<Vec<ConversationEventRecord>, ConversationStoreAppendError>;
 }
+
+pub use summary::ConversationSummary;
 
 #[derive(Debug)]
 pub enum ConversationStoreLoadError {

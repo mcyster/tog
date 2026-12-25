@@ -13,9 +13,10 @@ boundaries and future changes.
 | Concept | Responsibility |
 | --- | --- |
 | Conversation | Immutable, ordered events and their meaning; shared references, context, and tool definitions |
+| Session | Identifies one source of interaction and carries that terminal's current conversation selection across invocations |
 | Model driver | Translate bounded conversation input and provider output; preserve portable meaning alongside provider-specific state |
 | Execution | Commit requests, invoke models, execute tools, and record call and turn outcomes |
-| Storage | Persist events and immutable assets behind contracts; keep filesystem mechanics outside event meaning |
+| Storage | Persist events, sessions, and immutable assets behind contracts; keep filesystem mechanics outside event meaning |
 | Application | Choose implementations and provide the command-line or other user interface |
 
 A model driver requests tool work through events. It does not execute tools.
@@ -50,7 +51,26 @@ The CLI selects a driver, local storage, and concrete tools. Assets are immutabl
 files managed through `AssetStore`.
 
 The context/session model must not be inferred from the existing
-`ConversationSession` name. Daemon scheduling, automatic recovery and retries,
+`ConversationSession` name. `Session` describes continuity across interactions:
+each CLI invocation resolves its Unix session key, maps the key to a `Session`
+under the data directory, and follows that session's `current_conversation`
+selection. A recycled Unix session ID starts a fresh session; `tog :session
+adopt` reattaches a terminal to an earlier session, and `tog :conversation use`
+changes only the selected conversation. The existing engine type keeps its
+coordinating role; reconciling its name is separate work.
+
+The session store exposes primitive operations and composes convenience
+operations from them. `get`, `find`, `adopt`, `create`, and `edit` are the
+primitives: `find` and `get` have no side effects, `adopt` binds a key to an
+existing session, and `create` and `edit` return a `SessionBuilder` describing
+intended changes that are applied at `save`. `get_or_create` composes
+`find`, `create`, and `adopt`, and is the single place that owns the
+resolve-or-create lifecycle, including protection against Unix session ID
+reuse. This keeps lifecycle policy out of the CLI and out of individual
+storage implementations, and it lets a future storage implementation apply a
+single attribute change without rewriting unrelated state.
+
+Daemon scheduling, automatic recovery and retries,
 and concurrent tool dispatch remain planned work.
 
 ## Read further when the work needs it

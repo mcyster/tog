@@ -1,7 +1,12 @@
 # Continue the current conversation
 
+**Status: implemented.** Terminal-level session continuity, bindings,
+the `:conversation` and `:session` commands, and the `:log` default change are
+implemented. Remaining work is noted in the open issues. The engine name
+`ConversationSession` is unchanged.
+
 Today, each `tog "…"` starts a conversation unless the caller supplies an ID.
-This plan proposes that each terminal remember its current conversation.
+This plan proposed that each terminal remember its current conversation.
 Changing directories should change where tools run while preserving the discussion.
 
 ```sh
@@ -48,42 +53,47 @@ or create a conversation. The engine's existing `ConversationSession`
 coordinates execution. It has no responsibility for terminal identity or
 selection across invocations.
 
-## Proposed steps
+## Status of the proposed steps
 
-1. **Resolve a session.** Store bindings and sessions separately under the
-   tog data directory. Verify that repeated invocations find the same session
-   while a recycled Unix ID starts fresh. Verify that explicit adoption
-   restores the earlier session and its selection across invocations.
-2. **Continue by default.** Open the selected conversation. If none is
-   selected, create one on the first turn and remember it once it exists
-   in storage. Keep `--conversation ID` as a one-turn override. Report a
-   missing selected conversation instead of silently starting over.
-3. **Make selection visible and changeable.** Add the commands below.
-   Verify the two-terminal example, including a failed switch. Check that
-   changing directories affects the next tool call.
-4. **Align inspection and help.** Today, `tog :log` uses the most recently
-   active conversation across sessions. Make it use the current selection
-   and report when none exists. Keep explicit log IDs working. Update CLI
-   help and examples to explain both defaults.
+1. **Resolve a session.** Done. Bindings live under `<data>/bindings/` and
+   sessions under `<data>/sessions/`. Repeated invocations resolve the same
+   session; a recycled Unix ID starts fresh; `tog :session adopt ID` restores
+   an earlier session and its selection.
+2. **Continue by default.** Done. The turn opens the selected conversation,
+   creates and remembers one when none is selected, keeps
+   `--conversation ID` as a one-turn override, and reports a missing
+   selected conversation instead of starting over.
+3. **Make selection visible and changeable.** Done. The commands below are
+   implemented, including the two-terminal example and changing working
+   directories affecting the next tool call.
+4. **Align inspection and help.** Done. `tog :log` uses the session's current
+   selection and reports when none exists. Explicit log IDs still work.
+   CLI help and the README explain both defaults.
 
-| Proposed command | Effect |
+| Command | Effect |
 | --- | --- |
 | `tog :conversation current` | Show the selected ID or report no selection. |
 | `tog :conversation list` | Show recent conversations across sessions, newest activity first. Mark the current one and show a short prompt excerpt. |
 | `tog :conversation use ID` | Verify the conversation exists before changing this session's selection. |
 | `tog :conversation new` | Clear this session's selection. The next default turn starts a conversation. |
+| `tog :session current` | Show the session behind this terminal, for example to adopt it later. |
+| `tog :session adopt ID` | Bind this terminal to an existing session, including its current selection. |
 
 ## Open issues
 
-Scripts can share a Unix session with the calling shell. Decide how scripts
-opt into or out of continuity before changing the default. Preserve the
-ability to pipe a response from an interactive invocation. Redirecting
-standard output alone should never change the conversation.
+Scripts share the calling shell's Unix session, so they inherit its continuity
+by default. The implementation keeps this behavior: session resolution never
+depends on standard output, so piping or redirecting a response never changes
+the conversation. `tog --conversation ID` overrides the selection for one turn,
+and `tog :conversation new` clears the selection for the next default turn.
+An explicit "start fresh" flag was not added; the commands already cover the
+documented cases.
 
 Revisit the engine name `ConversationSession` separately. Decide whether
-to rename it to reflect its role in executing turns. Reserve `Session` for
+to rename it to reflect its role in executing turns. `Session` now names
 continuity across interactions. This plan leaves the engine API unchanged.
 
 Sharing history raises a separate question about simultaneous turns.
 This plan covers independent selections and sequential turns. It leaves
-concurrent writes and additional key types for later work.
+concurrent writes and additional key types (web sessions, Slack threads)
+for later work.

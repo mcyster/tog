@@ -322,7 +322,8 @@ the conversation.
 
 Every identifier carries a short type prefix of 1-4 characters followed by an
 underscore, then the underlying UUID: conversations use `cnv_`, conversation
-events use `evt_`, and assets use `ast_`. The prefixed form is used uniformly
+events use `evt_`, sessions use `ses_`, and assets use `ast_`. The prefixed
+form is used uniformly
 for display, JSON serialization, and filesystem storage keys so an identifier is
 self-describing wherever it appears. Parsers continue to accept an unprefixed
 UUID; no other legacy forms are supported.
