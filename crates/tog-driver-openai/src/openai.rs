@@ -118,24 +118,29 @@ impl ModelDriver for OpenAiModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = input.events();
+        let events = match input.events() {
+            Ok(events) => events,
+            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
+        };
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
         request_body.insert("input".to_owned(), semantic_input(events));
-        let immediate_tools = input
-            .tools()
-            .map(|tools| {
-                tools
-                    .tools()
-                    .iter()
-                    .filter(|tool| tool.availability() == ToolAvailability::Immediate)
-                    .map(|tool| provider_tool(tool.definition()))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let immediate_tools = match input.tools() {
+            Ok(tools) => tools
+                .map(|tools| {
+                    tools
+                        .tools()
+                        .iter()
+                        .filter(|tool| tool.availability() == ToolAvailability::Immediate)
+                        .map(|tool| provider_tool(tool.definition()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
+        };
         if !immediate_tools.is_empty() {
             request_body.insert("tools".to_owned(), Value::Array(immediate_tools));
         }

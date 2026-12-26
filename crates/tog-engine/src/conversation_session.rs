@@ -26,7 +26,7 @@ pub enum ConversationSessionProgress {
 
 pub struct ConversationSession<Store: ConversationStore> {
     conversation_id: ConversationId,
-    event_store: Store,
+    conversation_store: Store,
     model_driver: Box<dyn ModelDriver>,
     tool_registry: ToolRegistry,
     expected_head: Cell<Option<ConversationEventId>>,
@@ -34,13 +34,13 @@ pub struct ConversationSession<Store: ConversationStore> {
 
 impl<Store: ConversationStore> ConversationSession<Store> {
     pub fn create(
-        event_store: Store,
+        conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
         tool_registry: ToolRegistry,
     ) -> Self {
         Self {
             conversation_id: ConversationId::new(),
-            event_store,
+            conversation_store,
             model_driver,
             tool_registry,
             expected_head: Cell::new(None),
@@ -49,15 +49,15 @@ impl<Store: ConversationStore> ConversationSession<Store> {
 
     pub fn open(
         conversation_id: ConversationId,
-        event_store: Store,
+        conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
         tool_registry: ToolRegistry,
     ) -> ConversationSessionResult<Self> {
-        let conversation = event_store.get(conversation_id)?;
+        let conversation = conversation_store.get(conversation_id)?;
         let expected_head = conversation.events().last().map(|event| event.id());
         Ok(Self {
             conversation_id,
-            event_store,
+            conversation_store,
             model_driver,
             tool_registry,
             expected_head: Cell::new(expected_head),
@@ -317,7 +317,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
     }
 
     fn load(&self) -> ConversationSessionResult<Box<dyn Conversation>> {
-        Ok(self.event_store.get(self.conversation_id)?)
+        Ok(self.conversation_store.get(self.conversation_id)?)
     }
 
     fn head(&self) -> ConversationSessionResult<ConversationEventId> {
@@ -328,7 +328,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
 
     fn append(&self, events: Vec<ConversationEvent>) -> ConversationSessionResult<()> {
         let after = self.expected_head.get();
-        self.event_store
+        self.conversation_store
             .append(self.conversation_id, after, events.clone())?;
         if let Some(last) = events.last() {
             self.expected_head.set(Some(last.id()));

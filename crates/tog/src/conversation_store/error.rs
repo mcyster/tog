@@ -8,6 +8,14 @@ impl Display for InvalidAppend {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::EmptyBatch => write!(formatter, "an appended event batch must not be empty"),
+            Self::WrongConversation { expected, found } => write!(
+                formatter,
+                "appended event belongs to {found}, expected {expected}"
+            ),
+            Self::DuplicateEventId { event_id } => write!(
+                formatter,
+                "appended event repeats the event identifier {event_id}"
+            ),
         }
     }
 }

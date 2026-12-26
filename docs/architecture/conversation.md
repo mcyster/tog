@@ -14,6 +14,11 @@ identity, conversation identity, timestamp, and payload. Event meaning does not
 depend on the store's ordering or transaction framing: position and schema
 version are private storage concerns inside the store.
 
+The store validates what it appends. An event belongs to the conversation it is
+appended to, and event IDs are unique within the conversation. These checks keep
+a successful append readable and keep event IDs unambiguous for concurrency and
+replay.
+
 `ModelDriver` returns only assistant responses, tool requests, model responses,
 and model-specific events. The session commits the model request first and gives
 the driver an immutable input view bounded by the recorded `input_through` event.

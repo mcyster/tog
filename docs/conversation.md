@@ -347,6 +347,10 @@ Accepted events validate that referenced events exist in the same conversation
 and have the expected type; reconstruction performs the same validation on the
 whole history. Callers reference events by their IDs, never their positions.
 
+The store rejects an appended event that belongs to another conversation and an
+event ID that repeats one already committed, so a successful append always
+leaves a readable conversation and event IDs stay unambiguous.
+
 ## Durability And Projection
 
 User input and `TurnStart` are appended before a model attempt. The engine

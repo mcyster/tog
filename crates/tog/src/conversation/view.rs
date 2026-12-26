@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::error::Error;
+use std::fmt::{Display, Formatter};
 
 use super::Conversation;
 use crate::conversation::events::{
@@ -19,15 +21,16 @@ impl<'conversation> ConversationView<'conversation> {
         self.conversation.events()
     }
 
-    pub fn events_through(&self, boundary: ConversationEventId) -> &[ConversationEvent] {
+    pub fn events_through(
+        &self,
+        boundary: ConversationEventId,
+    ) -> Result<&[ConversationEvent], ConversationViewError> {
         let events = self.events();
         events
             .iter()
             .position(|event| event.id() == boundary)
             .map(|index| &events[..=index])
-            .unwrap_or_else(|| {
-                panic!("conversation boundary {boundary} must reference a committed event")
-            })
+            .ok_or(ConversationViewError(boundary))
     }
 
     pub fn tools(&self) -> Option<&Tools> {
@@ -54,3 +57,18 @@ pub fn latest_tools(events: &[ConversationEvent]) -> Option<&Tools> {
         _ => None,
     })
 }
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct ConversationViewError(pub ConversationEventId);
+
+impl Display for ConversationViewError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "conversation boundary {} must reference a committed event",
+            self.0
+        )
+    }
+}
+
+impl Error for ConversationViewError {}

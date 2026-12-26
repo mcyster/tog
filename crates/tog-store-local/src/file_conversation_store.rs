@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -73,6 +74,7 @@ impl ConversationStore for FileConversationStore {
                 InvalidAppend::EmptyBatch,
             ));
         }
+        ensure_events_belong_to(conversation_id, &events)?;
         let conversation_directory = self.conversation_directory(conversation_id);
         private_directory::create(&conversation_directory)?;
         let _lock = lock::exclusive(&conversation_directory)?;
@@ -88,6 +90,7 @@ impl ConversationStore for FileConversationStore {
                 current: current_head,
             });
         }
+        ensure_unique_event_ids(existing_events, &events)?;
         let previous_position = validate_existing_events(conversation_id, existing_events)?;
         let batch = build_event_batch(previous_position, events)?;
         commit_batch(&conversation_directory, existing_log, &batch)?;
@@ -126,6 +129,43 @@ fn ensure_records_belong_to(
     for event in events {
         if event.event.conversation_id() != conversation_id {
             return Err(ConversationStoreError::CorruptData);
+        }
+    }
+    Ok(())
+}
+
+fn ensure_events_belong_to(
+    conversation_id: ConversationId,
+    events: &[ConversationEvent],
+) -> Result<(), ConversationStoreError> {
+    for event in events {
+        if event.conversation_id() != conversation_id {
+            return Err(ConversationStoreError::InvalidAppend(
+                InvalidAppend::WrongConversation {
+                    expected: conversation_id,
+                    found: event.conversation_id(),
+                },
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn ensure_unique_event_ids(
+    existing_events: &[ConversationEventRecord],
+    new_events: &[ConversationEvent],
+) -> Result<(), ConversationStoreError> {
+    let mut seen = existing_events
+        .iter()
+        .map(|record| record.event.id())
+        .collect::<HashSet<_>>();
+    for event in new_events {
+        if !seen.insert(event.id()) {
+            return Err(ConversationStoreError::InvalidAppend(
+                InvalidAppend::DuplicateEventId {
+                    event_id: event.id(),
+                },
+            ));
         }
     }
     Ok(())

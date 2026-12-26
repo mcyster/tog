@@ -19,7 +19,7 @@ pub use events::{
 };
 pub use history::{ConversationHistory, InvalidConversation};
 pub use id::{ConversationId, InvalidConversationId};
-pub use view::{ConversationView, latest_tools};
+pub use view::{ConversationView, ConversationViewError, latest_tools};
 
 pub trait Conversation {
     fn id(&self) -> ConversationId;

@@ -18,6 +18,13 @@ pub trait ConversationStore {
 #[derive(Debug)]
 pub enum InvalidAppend {
     EmptyBatch,
+    WrongConversation {
+        expected: ConversationId,
+        found: ConversationId,
+    },
+    DuplicateEventId {
+        event_id: ConversationEventId,
+    },
 }
 
 #[derive(Debug)]

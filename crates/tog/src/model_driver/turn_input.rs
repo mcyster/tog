@@ -1,5 +1,6 @@
 use crate::conversation::{
-    Conversation, ConversationEvent, ConversationEventId, ConversationView, Tools, latest_tools,
+    Conversation, ConversationEvent, ConversationEventId, ConversationView, ConversationViewError,
+    Tools, latest_tools,
 };
 
 pub struct TurnInput<'conversation> {
@@ -21,12 +22,12 @@ impl<'conversation> TurnInput<'conversation> {
         }
     }
 
-    pub fn events(&self) -> &[ConversationEvent] {
+    pub fn events(&self) -> Result<&[ConversationEvent], ConversationViewError> {
         self.conversation.events_through(self.input_through)
     }
 
-    pub fn tools(&self) -> Option<&Tools> {
-        latest_tools(self.events())
+    pub fn tools(&self) -> Result<Option<&Tools>, ConversationViewError> {
+        Ok(latest_tools(self.events()?))
     }
 
     pub fn model_request_id(&self) -> ConversationEventId {

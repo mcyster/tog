@@ -18,6 +18,7 @@ impl Display for ModelDriverError {
                 formatter,
                 "model driver produced output after the terminal model response for {model_request_id}"
             ),
+            Self::InvalidConversationBoundary(error) => Display::fmt(error, formatter),
         }
     }
 }

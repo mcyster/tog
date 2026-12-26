@@ -240,6 +240,7 @@ impl ModelDriver for ScriptedDriver {
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let available_tools = input
             .tools()
+            .unwrap_or_default()
             .map(|tools| {
                 tools
                     .tools()
@@ -248,8 +249,11 @@ impl ModelDriver for ScriptedDriver {
                     .collect()
             })
             .unwrap_or_default();
-        let tool_responses = input
-            .events()
+        let events = match input.events() {
+            Ok(events) => events,
+            Err(error) => return Box::pin(futures_util::future::ready(Err(error.into()))),
+        };
+        let tool_responses = events
             .iter()
             .filter_map(|event| match event.payload() {
                 ConversationEventPayload::ToolResponse(response) => {
@@ -258,7 +262,7 @@ impl ModelDriver for ScriptedDriver {
                 _ => None,
             })
             .collect();
-        let events = input.events().to_vec();
+        let events = events.to_vec();
         self.invocations
             .lock()
             .expect("the invocation list should lock")

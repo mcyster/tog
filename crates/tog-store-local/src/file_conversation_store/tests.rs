@@ -12,7 +12,7 @@ use tog::conversation::{
     ProviderId, Tool, ToolAvailability, ToolDefinition, ToolName, ToolOutcome, ToolRequest,
     ToolResponse, Tools, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
-use tog::conversation_store::{ConversationStore, ConversationStoreError};
+use tog::conversation_store::{ConversationStore, ConversationStoreError, InvalidAppend};
 
 fn temporary_store() -> FileConversationStore {
     let directory = std::env::temp_dir().join(format!("tog-test-{}", uuid::Uuid::now_v7()));
@@ -255,6 +255,74 @@ fn a_stale_write_does_not_commit() {
     let conversation = loaded(&store, conversation_id);
     assert_eq!(conversation.events().len(), 1);
     assert_eq!(conversation.events()[0].payload().describe(), "user first");
+}
+
+#[test]
+fn appending_an_event_from_another_conversation_is_rejected() {
+    let store = temporary_store();
+    let conversation_id = ConversationId::new();
+    let other_conversation_id = ConversationId::new();
+
+    let error = store
+        .append(
+            conversation_id,
+            None,
+            vec![user_event(other_conversation_id, "stray")],
+        )
+        .expect_err("appending an event from another conversation should be rejected");
+
+    assert!(matches!(
+        error,
+        ConversationStoreError::InvalidAppend(InvalidAppend::WrongConversation {
+            expected,
+            found,
+        }) if expected == conversation_id && found == other_conversation_id
+    ));
+    assert!(
+        store.get(conversation_id).is_err(),
+        "the rejected append must not leave a partially written conversation"
+    );
+}
+
+#[test]
+fn appending_duplicate_event_ids_is_rejected() {
+    let store = temporary_store();
+    let conversation_id = ConversationId::new();
+
+    let first = user_event(conversation_id, "first");
+    let first_id = first.id();
+    store
+        .append(conversation_id, None, vec![first.clone()])
+        .expect("the first event should be persisted");
+
+    let error = store
+        .append(conversation_id, Some(first_id), vec![first.clone()])
+        .expect_err("appending a duplicate event id should be rejected");
+    assert!(matches!(
+        error,
+        ConversationStoreError::InvalidAppend(InvalidAppend::DuplicateEventId { event_id })
+            if event_id == first_id
+    ));
+}
+
+#[test]
+fn a_batch_with_duplicate_event_ids_is_rejected_without_committing() {
+    let store = temporary_store();
+    let conversation_id = ConversationId::new();
+
+    let first = user_event(conversation_id, "first");
+    let error = store
+        .append(conversation_id, None, vec![first.clone(), first.clone()])
+        .expect_err("a batch that repeats an event id should be rejected");
+    assert!(matches!(
+        error,
+        ConversationStoreError::InvalidAppend(InvalidAppend::DuplicateEventId { event_id })
+            if event_id == first.id()
+    ));
+    assert!(
+        store.get(conversation_id).is_err(),
+        "the rejected batch must not leave a partially written conversation"
+    );
 }
 
 #[test]

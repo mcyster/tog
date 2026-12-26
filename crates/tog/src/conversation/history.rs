@@ -20,7 +20,13 @@ impl ConversationHistory {
             .map(ConversationEvent::conversation_id)
             .ok_or(InvalidConversation::Empty)?;
 
+        let mut seen_ids = HashSet::new();
         for event in &events {
+            if !seen_ids.insert(event.id()) {
+                return Err(InvalidConversation::DuplicateEventId {
+                    event_id: event.id(),
+                });
+            }
             if event.conversation_id() != conversation_id {
                 return Err(InvalidConversation::MixedConversationIds {
                     expected: conversation_id,
@@ -313,6 +319,9 @@ pub enum InvalidConversation {
         expected: ConversationId,
         found: ConversationId,
     },
+    DuplicateEventId {
+        event_id: ConversationEventId,
+    },
     InvalidEvent {
         event_id: ConversationEventId,
         reason: String,
@@ -331,6 +340,12 @@ impl Display for InvalidConversation {
                 formatter,
                 "conversation event belongs to {found}, expected {expected}"
             ),
+            Self::DuplicateEventId { event_id } => {
+                write!(
+                    formatter,
+                    "conversation repeats the event identifier {event_id}"
+                )
+            }
             Self::InvalidEvent { event_id, reason } => {
                 write!(formatter, "invalid conversation event {event_id}: {reason}")
             }

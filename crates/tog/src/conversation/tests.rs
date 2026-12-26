@@ -4,7 +4,9 @@ use schemars::json_schema;
 use serde_json::json;
 
 use super::history::InvalidConversation;
-use super::{Conversation, ConversationHistory, ConversationId, ConversationView};
+use super::{
+    Conversation, ConversationHistory, ConversationId, ConversationView, ConversationViewError,
+};
 use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
     FailureCategory, ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse,
@@ -112,6 +114,21 @@ fn conversation_rejects_mixed_conversation_ids() {
 }
 
 #[test]
+fn conversation_rejects_duplicate_event_ids() {
+    let conversation_id = ConversationId::new();
+    let first = user_event(conversation_id, "first");
+
+    let result = ConversationHistory::from_events(vec![first.clone(), first.clone()]);
+
+    assert_eq!(
+        result,
+        Err(InvalidConversation::DuplicateEventId {
+            event_id: first.id(),
+        })
+    );
+}
+
+#[test]
 fn conversation_exposes_its_id_and_ordered_events() {
     let conversation_id = ConversationId::new();
 
@@ -195,6 +212,20 @@ fn a_conversation_without_a_toolset_declaration_has_no_tools() {
         .expect("the conversation should be valid");
 
     assert!(ConversationView::new(&conversation).tools().is_none());
+}
+
+#[test]
+fn events_through_returns_a_typed_error_for_an_unknown_boundary() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![user_event(conversation_id, "hello")])
+        .expect("the conversation should be valid");
+    let view = ConversationView::new(&conversation);
+
+    let boundary = ConversationEventId::new();
+    assert_eq!(
+        view.events_through(boundary),
+        Err(ConversationViewError(boundary))
+    );
 }
 
 #[test]
