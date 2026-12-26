@@ -1,109 +1,131 @@
-# Discover tools for each model invocation
+# Discover and use tools
 
-A tool family should be able to supply tools without teaching the engine
-how to connect to a service, obtain credentials, or manage shared state.
+A tool can be available throughout a conversation and still require approval
+for a particular call. Listing a tool never grants permission to execute it.
+The surface that receives the request owns that decision at runtime.
 
-We agreed on three responsibilities. The current implementation still uses
-a public `ToolRegistry`. The interfaces and failure behavior below are proposed.
+We agreed on the responsibilities below. The current implementation still
+uses a public `ToolRegistry`. The Rust interfaces and migration are proposed.
 
 ## Responsibilities
 
-- A **tool** describes one capability and executes a request for it.
-- A **tool provider** supplies the tools it can offer now. It owns their
-  dependencies and decides how long to keep them.
-- A **toolset** binds the definitions offered for one model invocation to
-  the implementations that will handle its requests.
+- **ToolDefinition** describes a capability, its input and output schemas,
+  and the scopes it requires.
+- **Tool** extends `ToolDefinition` with the ability to execute the operation.
+- **Toolset** is an immutable collection of tools with unique names. It
+  supports iteration and lookup. The caller executes the selected tool.
+- **ToolProvider** supplies a toolset. Each provider manages its own
+  dependencies, credentials, and service lifetime.
 
-The application chooses and configures providers. Each provider takes only
-the dependencies it needs. Adding a provider should require changes only to
-that integration and application composition.
+A composite provider implements the same `ToolProvider` contract. It combines
+the toolsets from its providers. A caller can use one provider or many
+without changing how it discovers tools.
 
-The shell illustrates why these lifetimes differ. One invocation can start
-a process. A later invocation can wait for it or read its output. The shell
-provider must keep the same shell service across both discoveries. Each
-invocation can still receive a different toolset.
+## Runtime authorization
 
-## Discover once and dispatch against the same toolset
+Required scopes describe what a tool needs. Only the surface knows who is
+calling, which grants are current, and whether the specific arguments require
+additional approval. It checks each request before calling `execute`. If the
+check fails or approval is pending, the surface must withhold execution.
 
-Before each model invocation, collect the tools from the configured providers.
-Use the resulting toolset for both the conversation declaration and every
-request the engine dispatches from that invocation. Never rediscover a tool
-by name while handling a request. A new provider could offer the same name
-against a different account.
+For example, a surface may allow a shell command that reads a file and
+require approval for another command that deletes it. Both requests can
+resolve to the same tool in the same toolset.
 
-Keep the existing [conversation contract](../architecture/conversation.md).
-Record a `Tools` event only when the effective declaration changes. Omit an
-initial empty declaration. Record an empty declaration when the last tool
-disappears. Even if the definitions are unchanged, use the newly discovered
-implementations for the new invocation.
+The surface may filter what it lists. A toolset holds no principal, grants,
+or approval state. A provider's credentials let it connect to a service.
+They confer no authority on the caller.
 
-A stable binding does not guarantee continued access. If a service revokes
-access, report the execution failure. Keep credentials and executable objects
-out of the conversation. Replaying history must never trigger discovery or
-execution.
+## Two consumers of the same toolset
 
-## First implementation
+An MCP server maps directly onto a toolset.
 
-1. Start with the existing `ExecutableTool` trait as the tool contract.
-   Keep `conversation::Tool` as the portable description and availability
-   of a tool. This avoids a second executable interface or a format change.
-2. Replace `ShellTools::register` with a provider that owns the shared shell
-   service. Construct it once where the CLI currently assembles shell tools.
-3. Replace the public registry and the definition-only `Toolset` with one
-   toolset that produces the portable declaration and dispatches requests.
-   Preserve sequential execution and existing request and response handling.
-4. Update [tools](../tools.md) and [architecture](../architecture.md) to
-   describe the implemented contracts. Remove obsolete registration examples.
+| MCP operation | Surface behavior |
+| --- | --- |
+| `tools/list` | Iterate over the tools and translate visible definitions into MCP descriptors. |
+| `tools/call` | Look up the tool by name, authorize the call, execute it, and return the result through MCP. |
 
-Use shell tools and a test provider for this change. Defer remote integrations,
-plugin loading, and shared credential infrastructure until a caller needs them.
+The conversation surface uses the same lookup and authorization steps.
+Conversation execution records the outcome as a correlated `ToolResponse`
+event. The model driver reads that event on the next invocation. An MCP
+server can return the result directly without creating a conversation.
 
-## Proposed caller interface
+Conversation execution retains the toolset it used to offer tools for a
+model invocation. It resolves requests from that invocation against the
+same set. Discovering again during lookup could select a different account
+under the same tool name. Each request still needs a fresh authorization
+decision.
 
-These signatures omit Rust lifetime and future details. Discovery and
-execution can both be asynchronous.
+Preserve the existing [conversation contract](../architecture/conversation.md).
+Record a `Tools` event when the portable declaration changes. Omit an initial
+empty declaration and record an empty one when the last tool disappears.
+A new invocation can use new implementations even if the definitions are
+unchanged. Replay reads recorded events without discovery or execution.
+
+## Proposed interfaces
+
+This Rust sketch omits async and ownership details.
 
 ```rust
-trait ExecutableTool {
-    fn definition(&self) -> &ToolDefinition;
-    async fn execute(&self, arguments: Value) -> Result<Value, OperationFailure>;
+trait ToolDefinition {
+    fn name(&self) -> &ToolName;
+    fn description(&self) -> &str;
+    fn parameters(&self) -> &Schema;
+    fn result(&self) -> &Schema;
+    fn required_scopes(&self) -> &[Scope];
+}
+
+trait Tool: ToolDefinition {
+    fn execute(&self, arguments: Value) -> Result<Value, OperationFailure>;
+}
+
+impl Toolset {
+    pub fn tools(&self) -> impl Iterator<Item = &dyn Tool> { ... }
+    pub fn get(&self, name: &ToolName) -> Option<&dyn Tool> { ... }
 }
 
 trait ToolProvider {
-    async fn tools(&self) -> Result<Vec<Arc<dyn ExecutableTool>>, DiscoveryError>;
-}
-
-trait Toolset {
-    fn declaration(&self) -> Tools;
-    async fn execute(&self, request: &ToolRequest) -> ToolOutcome;
+    fn tools(&self) -> Result<Toolset, DiscoveryError>;
 }
 ```
 
-The engine keeps one toolset through the call. This sketch shows only
-where it uses the toolset.
+A caller can inspect a tool's requirements before using it.
 
 ```rust
-let toolset = discover_tools(&providers).await?;
-record_if_changed(toolset.declaration()).await?;
-let response = invoke_model().await?;
-for request in response.requests_to_execute() {
-    let outcome = toolset.execute(request).await;
-    record_response(request, outcome).await?;
-}
+let tools = provider.tools().await?;
+let tool = tools.get(name).ok_or(UnknownTool)?;
+surface.authorize(tool, &arguments).await?;
+let result = tool.execute(arguments).await;
 ```
 
-A provider can return an empty list. If discovery fails or two tools have
-the same name, fail before invoking the model. This makes partial discovery
-and ambiguous dispatch visible. Preserve the existing unknown-tool outcome
-for requests outside the offered set.
+## First implementation
 
-## How to verify the boundary
+1. Evolve `ExecutableTool` into the runtime `Tool` contract. Keep the existing
+   serializable `conversation::ToolDefinition` and `conversation::Tool` as
+   portable values. Convert at the conversation boundary. Keep executable
+   objects, credentials, and authorization state out of recorded definitions.
+2. Replace `ShellTools::register` with a provider that keeps one shell service
+   across discoveries. A later call must be able to wait for a process or
+   read output from an earlier call.
+3. Replace the public registry and definition-only toolset. Compose providers
+   at application startup. Allow empty discovery. Reject duplicate names
+   and propagate discovery failures before offering a partial set.
+4. Integrate lookup into the existing conversation flow. Preserve unknown-tool
+   handling and sequential execution. Update [tools](../tools.md) and
+   [architecture](../architecture.md) with the implemented boundaries.
 
-- Add a test provider with its own dependency using only the public contracts.
-- Change its implementation between calls while keeping the same definition.
-  Verify that the first call uses its original binding for every request.
-  The next call must use the new binding without a redundant event.
-- Remove the last tool and verify that the conversation records the change.
-  Check empty discovery, duplicate names, discovery failure, and unknown names.
-- Start a shell command, discover again, then wait and read its output.
-  Verify that both invocations share the execution.
+Use the shell provider and a test provider. The MCP mapping illustrates the
+contract. This change does not require an MCP server or a new policy engine.
+
+## Verification
+
+- Combine providers with different dependencies through the same interface.
+  Check empty discovery, duplicate names, provider failure, and missing names.
+- List a tool, allow one call, then revoke access. Verify that the next call
+  cannot execute through the same toolset. Repeat with arguments that require
+  approval and verify that the tool sees no call while approval is pending.
+- Change a binding between invocations without changing its definition.
+  Verify that each invocation uses its own binding without a redundant event.
+  Remove the last tool and check the empty declaration.
+- Start a shell process, discover again, and read its output. Verify that
+  the conversation records the correlated response.
