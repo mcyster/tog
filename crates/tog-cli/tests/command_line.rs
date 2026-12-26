@@ -491,7 +491,7 @@ fn turn_persists_events_and_prints_semantic_output() {
         ]
     );
     let user = &events[0];
-    assert_eq!(user["schema_version"], 17);
+    assert_eq!(user["schema_version"], 18);
     assert_eq!(
         user["conversation_id"]
             .as_str()
@@ -523,7 +523,11 @@ fn turn_persists_events_and_prints_semantic_output() {
     let model_request = &events[3];
     assert_eq!(model_request["source"]["provider"], "openai");
     assert_eq!(model_request["source"]["model"], "gpt-5.6");
-    assert!(model_request["input_through"].is_u64());
+    assert!(model_request["input_through"].is_string());
+    assert_eq!(
+        model_request["input_through"], events[2]["id"],
+        "the model request records its boundary as the last committed event ID"
+    );
     assert!(model_request["turn_id"].is_string());
     let assistant = &events[4];
     assert_eq!(assistant["content"], "Hello");

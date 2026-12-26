@@ -12,7 +12,7 @@ use tog::asset_store::{AssetMetadata, AssetStore, MimeType};
 use tog::conversation::{
     ConversationEvent, ConversationEventPayload, ConversationId, ModelId, TurnOutcome, UserContent,
 };
-use tog::conversation_event_store::{ConversationEventRecord, ConversationEventStore};
+use tog::conversation_store::ConversationStore;
 use tog::model_driver::ModelDriver;
 use tog_context::environment::Environment;
 use tog_context::toolset::ToolRegistry;
@@ -21,7 +21,7 @@ use tog_driver_openai::OpenAiModelDriver;
 use tog_driver_openrouter_completions::OpenRouterCompletionsModelDriver;
 use tog_driver_openrouter_responses::OpenRouterResponsesModelDriver;
 use tog_engine::{ConversationSession, ConversationSessionProgress, ConversationSessionResult};
-use tog_store_local::{FileAssetStore, FileEventStore};
+use tog_store_local::{ConversationEventRecord, FileAssetStore, FileConversationStore};
 use tog_tools::ShellTools;
 
 #[derive(Debug, Parser)]
@@ -57,7 +57,8 @@ impl CommandLine {
             Command::Turn(arguments) => {
                 let user_prompt: UserPrompt = arguments.user_prompt_words.join(" ").parse()?;
                 let verbosity = arguments.verbosity;
-                let event_store = FileEventStore::new(environment.data_directory().to_path_buf())?;
+                let event_store =
+                    FileConversationStore::new(environment.data_directory().to_path_buf())?;
                 let model = match arguments.model {
                     Some(model) => model,
                     None => match arguments.driver {
@@ -119,14 +120,15 @@ impl CommandLine {
                 Ok(CommandOutcome::Turn(outcome))
             }
             Command::Log(arguments) => {
-                let event_store = FileEventStore::new(environment.data_directory().to_path_buf())?;
+                let event_store =
+                    FileConversationStore::new(environment.data_directory().to_path_buf())?;
                 let conversation_id = match arguments.conversation_id {
                     Some(conversation_id) => conversation_id,
                     None => event_store.latest_id()?.ok_or_else(|| {
                         io::Error::new(io::ErrorKind::NotFound, "no conversations found")
                     })?,
                 };
-                let events = event_store.load(conversation_id)?;
+                let events = event_store.read_log(conversation_id)?;
                 let standard_output = io::stdout();
                 let mut standard_output = standard_output.lock();
                 if arguments.readable {

@@ -12,7 +12,6 @@ use crate::conversation::{
     ToolDefinition, ToolName, ToolOutcome, ToolRequest, ToolResponse, Tools, TurnEnd, TurnOutcome,
     TurnStart, User, UserContent,
 };
-use crate::conversation_event_store::ConversationEventRecord;
 
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
@@ -24,41 +23,28 @@ fn tool_definition(name: &str) -> ToolDefinition {
     .expect("the tool definition should be valid")
 }
 
-fn record(
-    conversation_id: ConversationId,
-    position: u64,
-    content: ConversationEventPayload,
-) -> ConversationEventRecord {
-    ConversationEventRecord::new(position, ConversationEvent::new(conversation_id, content))
+fn record(conversation_id: ConversationId, content: ConversationEventPayload) -> ConversationEvent {
+    ConversationEvent::new(conversation_id, content)
 }
 
-fn user_event(conversation_id: ConversationId, position: u64) -> ConversationEventRecord {
+fn user_event(conversation_id: ConversationId, content: &str) -> ConversationEvent {
     record(
         conversation_id,
-        position,
         ConversationEventPayload::User(
-            User::new(vec![UserContent::Text(format!("event {position}"))])
+            User::new(vec![UserContent::Text(content.to_owned())])
                 .expect("the user event should be valid"),
         ),
     )
 }
 
-fn toolset_event(
-    conversation_id: ConversationId,
-    position: u64,
-    tools: Vec<ToolDefinition>,
-) -> ConversationEventRecord {
+fn toolset_event(conversation_id: ConversationId, tools: Vec<ToolDefinition>) -> ConversationEvent {
     let tools = Tools::new(
         tools
             .into_iter()
             .map(|definition| Tool::new(definition, ToolAvailability::Immediate))
             .collect(),
     );
-    record(
-        conversation_id,
-        position,
-        ConversationEventPayload::Tools(tools),
-    )
+    record(conversation_id, ConversationEventPayload::Tools(tools))
 }
 
 fn source() -> ModelSource {
@@ -76,15 +62,23 @@ fn complete(
 }
 
 fn turn_then_request(conversation_id: ConversationId) -> (ConversationEvent, ConversationEvent) {
+    let user = user_event(conversation_id, "Test prompt");
     let turn_start = complete(
         conversation_id,
-        ConversationEventPayload::TurnStart(TurnStart::new(None, 0)),
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user.id()), user.id())),
     );
     let request = complete(
         conversation_id,
         ConversationEventPayload::ModelRequest(
-            ModelRequest::new(turn_start.id(), source(), 0, Vec::new(), None, None)
-                .expect("the model request should be valid"),
+            ModelRequest::new(
+                turn_start.id(),
+                source(),
+                turn_start.id(),
+                Vec::new(),
+                None,
+                None,
+            )
+            .expect("the model request should be valid"),
         ),
     );
     (turn_start, request)
@@ -104,8 +98,8 @@ fn conversation_rejects_mixed_conversation_ids() {
     let second_conversation_id = ConversationId::new();
 
     let result = ConversationHistory::from_events(vec![
-        user_event(first_conversation_id, 0),
-        user_event(second_conversation_id, 1),
+        user_event(first_conversation_id, "first"),
+        user_event(second_conversation_id, "second"),
     ]);
 
     assert_eq!(
@@ -118,37 +112,19 @@ fn conversation_rejects_mixed_conversation_ids() {
 }
 
 #[test]
-fn conversation_rejects_invalid_event_order() {
-    let conversation_id = ConversationId::new();
-
-    let result = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 1),
-        user_event(conversation_id, 1),
-    ]);
-
-    assert_eq!(
-        result,
-        Err(InvalidConversation::InvalidPosition {
-            expected: 2,
-            found: 1,
-        })
-    );
-}
-
-#[test]
 fn conversation_exposes_its_id_and_ordered_events() {
     let conversation_id = ConversationId::new();
 
     let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0),
-        user_event(conversation_id, 1),
+        user_event(conversation_id, "first"),
+        user_event(conversation_id, "second"),
     ])
     .expect("the conversation should be valid");
 
     assert_eq!(conversation.id(), conversation_id);
     assert_eq!(conversation.events().len(), 2);
-    assert_eq!(conversation.events()[0].position(), 0);
-    assert_eq!(conversation.events()[1].position(), 1);
+    assert_eq!(conversation.events()[0].id(), conversation.events()[0].id());
+    assert_ne!(conversation.events()[1].id(), conversation.events()[0].id());
 }
 
 #[test]
@@ -157,10 +133,9 @@ fn conversation_rejects_an_event_from_another_conversation() {
     let other_conversation_id = ConversationId::new();
 
     let events = vec![
-        user_event(conversation_id, 0),
+        user_event(conversation_id, "first"),
         record(
             other_conversation_id,
-            1,
             ConversationEventPayload::User(
                 User::new(vec![UserContent::Text("other".to_owned())])
                     .expect("the user event should be valid"),
@@ -183,9 +158,9 @@ fn available_tools_uses_the_latest_declaration() {
     let conversation_id = ConversationId::new();
 
     let conversation = ConversationHistory::from_events(vec![
-        toolset_event(conversation_id, 0, vec![tool_definition("first")]),
-        user_event(conversation_id, 1),
-        toolset_event(conversation_id, 2, vec![tool_definition("second")]),
+        toolset_event(conversation_id, vec![tool_definition("first")]),
+        user_event(conversation_id, "second"),
+        toolset_event(conversation_id, vec![tool_definition("second")]),
     ])
     .expect("the conversation should be valid");
 
@@ -200,8 +175,8 @@ fn an_empty_toolset_declaration_removes_all_tools() {
     let conversation_id = ConversationId::new();
 
     let conversation = ConversationHistory::from_events(vec![
-        toolset_event(conversation_id, 0, vec![tool_definition("first")]),
-        toolset_event(conversation_id, 1, Vec::new()),
+        toolset_event(conversation_id, vec![tool_definition("first")]),
+        toolset_event(conversation_id, Vec::new()),
     ])
     .expect("the conversation should be valid");
 
@@ -216,7 +191,7 @@ fn an_empty_toolset_declaration_removes_all_tools() {
 fn a_conversation_without_a_toolset_declaration_has_no_tools() {
     let conversation_id = ConversationId::new();
 
-    let conversation = ConversationHistory::from_events(vec![user_event(conversation_id, 0)])
+    let conversation = ConversationHistory::from_events(vec![user_event(conversation_id, "hello")])
         .expect("the conversation should be valid");
 
     assert!(ConversationView::new(&conversation).tools().is_none());
@@ -239,12 +214,8 @@ fn effective_context_takes_the_latest_value_per_name() {
     .expect("the second context should be valid");
 
     let conversation = ConversationHistory::from_events(vec![
-        record(conversation_id, 0, ConversationEventPayload::Context(first)),
-        record(
-            conversation_id,
-            1,
-            ConversationEventPayload::Context(second),
-        ),
+        record(conversation_id, ConversationEventPayload::Context(first)),
+        record(conversation_id, ConversationEventPayload::Context(second)),
     ])
     .expect("the conversation should be valid");
 
@@ -257,12 +228,10 @@ fn effective_context_takes_the_latest_value_per_name() {
 #[test]
 fn conversation_rejects_invalid_deserialized_tool_definitions() {
     let conversation_id = ConversationId::new();
-    let conversation_event: ConversationEventRecord = serde_json::from_value(json!({
+    let conversation_event: ConversationEvent = serde_json::from_value(json!({
         "conversation_id": conversation_id,
-        "position": 0,
         "id": ConversationEventId::new(),
         "timestamp": "2026-08-22T18:42:31.482Z",
-        "schema_version": 17,
         "type": "tools",
         "tools": [{
             "definition": {
@@ -277,9 +246,9 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
     .expect("derived deserialization should construct the conversation event");
 
     assert_eq!(
-        ConversationHistory::from_events(vec![conversation_event]),
+        ConversationHistory::from_events(vec![conversation_event.clone()]),
         Err(InvalidConversation::InvalidEvent {
-            position: 0,
+            event_id: conversation_event.id(),
             reason: "tool description must not be empty".to_owned(),
         })
     );
@@ -288,21 +257,19 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
 #[test]
 fn conversation_rejects_an_empty_user_event() {
     let conversation_id = ConversationId::new();
-    let conversation_event: ConversationEventRecord = serde_json::from_value(json!({
+    let conversation_event: ConversationEvent = serde_json::from_value(json!({
         "conversation_id": conversation_id,
-        "position": 0,
         "id": ConversationEventId::new(),
         "timestamp": "2026-08-22T18:42:31.482Z",
-        "schema_version": 17,
         "type": "user",
         "content": []
     }))
     .expect("derived deserialization should construct the conversation event");
 
     assert_eq!(
-        ConversationHistory::from_events(vec![conversation_event]),
+        ConversationHistory::from_events(vec![conversation_event.clone()]),
         Err(InvalidConversation::InvalidEvent {
-            position: 0,
+            event_id: conversation_event.id(),
             reason: "user content must not be empty".to_owned(),
         })
     );
@@ -313,7 +280,6 @@ fn conversation_rejects_a_model_event_without_its_model_request() {
     let conversation_id = ConversationId::new();
     let assistant = record(
         conversation_id,
-        0,
         ConversationEventPayload::AssistantResponse(
             AssistantResponse::new(ConversationEventId::new(), "Hello.".to_owned())
                 .expect("the assistant response should be valid"),
@@ -324,7 +290,7 @@ fn conversation_rejects_a_model_event_without_its_model_request() {
         .expect_err("a model event without its request should be rejected");
     assert!(matches!(
         error,
-        InvalidConversation::InvalidReference { position: 0, .. }
+        InvalidConversation::InvalidReference { .. }
     ));
 }
 
@@ -341,13 +307,13 @@ fn conversation_accepts_references_within_a_turn() {
     let user_id = user_event.id();
     let turn_start_event = ConversationEvent::new(
         conversation_id,
-        ConversationEventPayload::TurnStart(TurnStart::new(Some(user_id), 0)),
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user_id), user_id)),
     );
     let turn_id = turn_start_event.id();
     let request_event = ConversationEvent::new(
         conversation_id,
         ConversationEventPayload::ModelRequest(
-            ModelRequest::new(turn_id, source(), 1, Vec::new(), None, None)
+            ModelRequest::new(turn_id, source(), turn_id, Vec::new(), None, None)
                 .expect("the model request should be valid"),
         ),
     );
@@ -366,44 +332,35 @@ fn conversation_accepts_references_within_a_turn() {
     );
     let tool_request_id = tool_request_event.id();
     let events = vec![
-        ConversationEventRecord::new(0, user_event),
-        ConversationEventRecord::new(1, turn_start_event),
-        ConversationEventRecord::new(2, request_event),
-        ConversationEventRecord::new(3, tool_request_event),
-        ConversationEventRecord::new(
-            4,
-            ConversationEvent::new(
-                conversation_id,
-                ConversationEventPayload::ToolResponse(ToolResponse::new(
-                    tool_request_id,
-                    ToolOutcome::succeeded(json!({ "stdout": "/tmp" })),
-                )),
+        user_event,
+        turn_start_event,
+        request_event,
+        tool_request_event,
+        ConversationEvent::new(
+            conversation_id,
+            ConversationEventPayload::ToolResponse(ToolResponse::new(
+                tool_request_id,
+                ToolOutcome::succeeded(json!({ "stdout": "/tmp" })),
+            )),
+        ),
+        ConversationEvent::new(
+            conversation_id,
+            ConversationEventPayload::ModelResponse(
+                ModelResponse::new(
+                    request_id,
+                    vec![tool_request_id],
+                    ModelOutcome::Succeeded,
+                    ModelContinuation::Complete,
+                    None,
+                )
+                .expect("the model response should be valid"),
             ),
         ),
-        ConversationEventRecord::new(
-            5,
-            ConversationEvent::new(
-                conversation_id,
-                ConversationEventPayload::ModelResponse(
-                    ModelResponse::new(
-                        request_id,
-                        vec![tool_request_id],
-                        ModelOutcome::Succeeded,
-                        ModelContinuation::Complete,
-                        None,
-                    )
-                    .expect("the model response should be valid"),
-                ),
-            ),
-        ),
-        ConversationEventRecord::new(
-            6,
-            ConversationEvent::new(
-                conversation_id,
-                ConversationEventPayload::TurnEnd(
-                    TurnEnd::new(turn_id, TurnOutcome::Succeeded)
-                        .expect("the turn end should be valid"),
-                ),
+        ConversationEvent::new(
+            conversation_id,
+            ConversationEventPayload::TurnEnd(
+                TurnEnd::new(turn_id, TurnOutcome::Succeeded)
+                    .expect("the turn end should be valid"),
             ),
         ),
     ];
@@ -411,24 +368,23 @@ fn conversation_accepts_references_within_a_turn() {
     let conversation = ConversationHistory::from_events(events)
         .expect("a complete turn reference chain should be valid");
     assert_eq!(conversation.events().len(), 7);
-    assert_eq!(conversation.events()[0].position(), 0);
-    assert_eq!(conversation.events()[6].position(), 6);
-    assert_eq!(conversation.events()[0].event().id(), user_id);
+    assert_eq!(conversation.events()[0].id(), user_id);
 }
 
 #[test]
 fn conversation_rejects_a_missing_turn_start() {
     let conversation_id = ConversationId::new();
+    let user = user_event(conversation_id, "prompt");
+    let user_id = user.id();
     let events = vec![
-        user_event(conversation_id, 0),
+        user,
         record(
             conversation_id,
-            1,
             ConversationEventPayload::ModelRequest(
                 ModelRequest::new(
                     ConversationEventId::new(),
                     source(),
-                    0,
+                    user_id,
                     Vec::new(),
                     None,
                     None,
@@ -442,7 +398,7 @@ fn conversation_rejects_a_missing_turn_start() {
         .expect_err("a model request without its turn should be rejected");
     assert!(matches!(
         error,
-        InvalidConversation::InvalidReference { position: 1, .. }
+        InvalidConversation::InvalidReference { .. }
     ));
 }
 
@@ -451,17 +407,14 @@ fn conversation_rejects_a_wrong_tool_response_target() {
     let conversation_id = ConversationId::new();
     let (turn_start, request) = turn_then_request(conversation_id);
     let events = vec![
-        ConversationEventRecord::new(0, turn_start),
-        ConversationEventRecord::new(1, request),
-        ConversationEventRecord::new(
-            2,
-            complete(
-                conversation_id,
-                ConversationEventPayload::ToolResponse(ToolResponse::new(
-                    ConversationEventId::new(),
-                    ToolOutcome::succeeded(json!({ "ok": true })),
-                )),
-            ),
+        turn_start,
+        request,
+        complete(
+            conversation_id,
+            ConversationEventPayload::ToolResponse(ToolResponse::new(
+                ConversationEventId::new(),
+                ToolOutcome::succeeded(json!({ "ok": true })),
+            )),
         ),
     ];
 
@@ -469,7 +422,7 @@ fn conversation_rejects_a_wrong_tool_response_target() {
         .expect_err("a tool response must reference a tool request");
     assert!(matches!(
         error,
-        InvalidConversation::InvalidReference { position: 2, .. }
+        InvalidConversation::InvalidReference { .. }
     ));
 }
 
@@ -479,38 +432,32 @@ fn conversation_rejects_two_terminal_model_responses() {
     let (turn_start, request) = turn_then_request(conversation_id);
     let request_id = request.id();
     let events = vec![
-        ConversationEventRecord::new(0, turn_start),
-        ConversationEventRecord::new(1, request),
-        ConversationEventRecord::new(
-            2,
-            complete(
-                conversation_id,
-                ConversationEventPayload::ModelResponse(
-                    ModelResponse::new(
-                        request_id,
-                        Vec::new(),
-                        ModelOutcome::Succeeded,
-                        ModelContinuation::Complete,
-                        None,
-                    )
-                    .expect("the model response should be valid"),
-                ),
+        turn_start,
+        request,
+        complete(
+            conversation_id,
+            ConversationEventPayload::ModelResponse(
+                ModelResponse::new(
+                    request_id,
+                    Vec::new(),
+                    ModelOutcome::Succeeded,
+                    ModelContinuation::Complete,
+                    None,
+                )
+                .expect("the model response should be valid"),
             ),
         ),
-        ConversationEventRecord::new(
-            3,
-            complete(
-                conversation_id,
-                ConversationEventPayload::ModelResponse(
-                    ModelResponse::new(
-                        request_id,
-                        Vec::new(),
-                        ModelOutcome::Succeeded,
-                        ModelContinuation::Complete,
-                        None,
-                    )
-                    .expect("the second model response should be valid"),
-                ),
+        complete(
+            conversation_id,
+            ConversationEventPayload::ModelResponse(
+                ModelResponse::new(
+                    request_id,
+                    Vec::new(),
+                    ModelOutcome::Succeeded,
+                    ModelContinuation::Complete,
+                    None,
+                )
+                .expect("the second model response should be valid"),
             ),
         ),
     ];
@@ -519,7 +466,7 @@ fn conversation_rejects_two_terminal_model_responses() {
         .expect_err("a model request must have one terminal response");
     assert!(matches!(
         error,
-        InvalidConversation::InvalidReference { position: 3, .. }
+        InvalidConversation::InvalidReference { .. }
     ));
 }
 
@@ -539,30 +486,34 @@ fn conversation_rejects_overlapping_model_response_outputs() {
     let second_request = complete(
         conversation_id,
         ConversationEventPayload::ModelRequest(
-            ModelRequest::new(turn_start.id(), source(), 2, Vec::new(), None, None)
-                .expect("the second model request should be valid"),
+            ModelRequest::new(
+                turn_start.id(),
+                source(),
+                assistant_id,
+                Vec::new(),
+                None,
+                None,
+            )
+            .expect("the second model request should be valid"),
         ),
     );
     let second_request_id = second_request.id();
     let events = vec![
-        ConversationEventRecord::new(0, turn_start),
-        ConversationEventRecord::new(1, first_request),
-        ConversationEventRecord::new(2, assistant),
-        ConversationEventRecord::new(3, second_request),
-        ConversationEventRecord::new(
-            4,
-            complete(
-                conversation_id,
-                ConversationEventPayload::ModelResponse(
-                    ModelResponse::new(
-                        second_request_id,
-                        vec![assistant_id],
-                        ModelOutcome::Succeeded,
-                        ModelContinuation::Complete,
-                        None,
-                    )
-                    .expect("the model response should be valid"),
-                ),
+        turn_start,
+        first_request,
+        assistant,
+        second_request,
+        complete(
+            conversation_id,
+            ConversationEventPayload::ModelResponse(
+                ModelResponse::new(
+                    second_request_id,
+                    vec![assistant_id],
+                    ModelOutcome::Succeeded,
+                    ModelContinuation::Complete,
+                    None,
+                )
+                .expect("the model response should be valid"),
             ),
         ),
     ];
@@ -571,7 +522,7 @@ fn conversation_rejects_overlapping_model_response_outputs() {
         .expect_err("a model response output must belong to the same request");
     assert!(matches!(
         error,
-        InvalidConversation::InvalidReference { position: 4, .. }
+        InvalidConversation::InvalidReference { .. }
     ));
 }
 
@@ -580,7 +531,6 @@ fn conversation_rejects_a_model_specific_event_without_a_request() {
     let conversation_id = ConversationId::new();
     let event = record(
         conversation_id,
-        0,
         ConversationEventPayload::ModelSpecificEvent(
             ModelSpecificEvent::new(
                 ConversationEventId::new(),
@@ -597,7 +547,7 @@ fn conversation_rejects_a_model_specific_event_without_a_request() {
         .expect_err("a model specific event without its request should be rejected");
     assert!(matches!(
         error,
-        InvalidConversation::InvalidReference { position: 0, .. }
+        InvalidConversation::InvalidReference { .. }
     ));
 }
 

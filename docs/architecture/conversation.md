@@ -10,22 +10,24 @@ translation separate from decisions about when work runs and when it is complete
 The current vocabulary includes user content, turn boundaries, model requests
 and responses, assistant responses, tool requests and responses, provider-specific
 events, context, tool declarations, and automation. `ConversationEvent` owns its
-identity, conversation identity, timestamp, and payload. The store adds position
-and schema version; event meaning does not depend on transaction framing.
+identity, conversation identity, timestamp, and payload. Event meaning does not
+depend on the store's ordering or transaction framing: position and schema
+version are private storage concerns inside the store.
 
 `ModelDriver` returns only assistant responses, tool requests, model responses,
 and model-specific events. The session commits the model request first and gives
-the driver an immutable input view bounded by its recorded position. The driver
-cannot create the authoritative request, accept user input, or close the turn.
+the driver an immutable input view bounded by the recorded `input_through` event.
+The driver cannot create the authoritative request, accept user input, or close
+the turn.
 
 `ModelSpecificEvent` declares whether it is durable or unpersisted; durable is
 the default, and every other payload is durable. `ConversationEvent::persistence()`
 exposes the policy. The session gives both kinds an identity and timestamp and
-delivers them to live subscribers; only durable events are appended to the store
-and receive a position. Unpersisted events never enter reconstructed
-conversation state or provider input, and they do not trigger tool execution or
-change control flow. Intermediate provider progress stays live while completed
-assistant outputs, tool requests, outcomes, usage, and failures remain durable.
+delivers them to live subscribers; only durable events are appended to the store.
+Unpersisted events never enter reconstructed conversation state or provider
+input, and they do not trigger tool execution or change control flow. Intermediate
+provider progress stays live while completed assistant outputs, tool requests,
+outcomes, usage, and failures remain durable.
 
 `Tools` declares the available definitions; executable implementations live
 outside the conversation. `Context` supplies named, typed values that consumers
@@ -71,8 +73,10 @@ recovery, and tools running while model output is still arriving belong to the
 
 For the exact declarations and permitted output variants, start with
 [`conversation/events.rs`](../../src/conversation/events.rs) and
-[`model_driver.rs`](../../src/model_driver.rs). For orchestration behavior, read
-[`conversation_session.rs`](../../src/conversation_session.rs).
+[`model_driver.rs`](../../src/model_driver.rs). For the store contract that
+retrieves conversations and atomically appends events, read
+[`conversation_store.rs`](../../src/conversation_store.rs). For orchestration
+behavior, read [`conversation_session.rs`](../../src/conversation_session.rs).
 
 For the broader semantic intent, provider replay, and event relationships, read
 [the conversation model](../conversation.md). It includes intended guarantees

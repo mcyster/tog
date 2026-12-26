@@ -21,11 +21,8 @@ pub use history::{ConversationHistory, InvalidConversation};
 pub use id::{ConversationId, InvalidConversationId};
 pub use view::{ConversationView, latest_tools};
 
-use crate::conversation_event_store::ConversationEventRecord;
-
 pub trait Conversation {
-    #[allow(dead_code)]
     fn id(&self) -> ConversationId;
 
-    fn events(&self) -> &[ConversationEventRecord];
+    fn events(&self) -> &[ConversationEvent];
 }

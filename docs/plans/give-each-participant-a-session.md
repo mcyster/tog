@@ -9,28 +9,31 @@ decide how much of the next one we need.
 
 ## 1. Review the contracts, trait first
 
-Start with today's `ConversationEventStore`. Try a `ConversationStore`
-whose callers can read a conversation and append events without knowing
-how the store numbers them.
-
-A conversation exposes its ID and its events in commit order. The store
-keeps positions and schema versions private. A caller can rely on the
-order of the events without knowing the number assigned to any of them.
+**Implemented.** `ConversationStore` now exposes `get(id)` and
+`append(id, after, events)`, returning the `Conversation` abstraction; positions
+and schema versions are private storage concerns; `input_through` is an event
+ID; and appends check an expected head and report a stale head as a conflict.
+See [the conversation boundary](../architecture/conversation.md) for the
+current `ConversationStore` contract. The original idea was to start from
+`ConversationEventStore` and try a `ConversationStore` whose callers can read a
+conversation and append events without knowing how the store numbers them:
+a conversation exposes its ID and its events in commit order, and a caller can
+rely on the order without knowing any position number.
 
 Test the contract against two cases.
 
 - **Competing writers.** Each append names the last event the caller
   observed. No ID means the caller expects an empty history. Check the
   head and commit the batch atomically. If two workers append after the
-  same event, one receives the updated conversation and the other gets
-  a conflict. The losing worker must reconsider its work against the new
-  history.
+  same event, one commit succeeds and the other gets a conflict. The
+  losing worker must reconsider its work against the new history.
 - **Replaying a model request.** Use an event ID for `input_through` on
   both `TurnStart` and `ModelRequest`. If a request saw events through a
   tool declaration, stop there even after more events arrive. Bound the
   history before a driver filters it, since the driver might omit the
-  declaration itself. Reject an unknown boundary. When reading older logs,
-  resolve numeric boundaries to IDs inside the store.
+  declaration itself. Reject an unknown boundary. Older logs stored numeric
+  boundaries; the accepted direction is to drop those prototypes rather than
+  migrate them (the semantic schema is already a clean break).
 
 The two IDs answer different questions. `after` protects a write against
 a stale history. `input_through` records what the model could see.

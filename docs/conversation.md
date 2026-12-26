@@ -15,20 +15,20 @@ presence in this model.
 
 ## Conversation
 
-A conversation begins with its first accepted semantic event. `Conversation` is an immutable projection reconstructed from ordered event records carrying one `ConversationId`:
+A conversation begins with its first accepted semantic event. `Conversation` is an immutable projection reconstructed from ordered events carrying one `ConversationId`:
 
 ```text
 Conversation
     id
     events
 
-Conversation Log
-    position 0: ConversationEvent
-    position 1: ConversationEvent
+Conversation History
+    ConversationEvent 0
+    ConversationEvent 1
     ...
 ```
 
-There is no independently persisted conversation record and no empty persisted conversation. Construction rejects an empty event sequence, mixed conversation IDs, and invalid event order. Provider input projections may omit events while preserving their recorded positions.
+There is no independently persisted conversation record and no empty persisted conversation. Construction rejects an empty event sequence and mixed conversation IDs. The store guarantees commit order; provider input projections may omit events while preserving that order.
 
 The semantic Conversation projection answers:
 
@@ -77,7 +77,7 @@ Tools
 process and the accepted content. `TurnStart` records actual start and references
 the `User` that prompted it; it never substitutes for queued intent. `TurnEnd`
 records the terminal turn outcome. `ModelRequest` records one driver/model
-attempt (its turn, source, bounded `input_through`, dependencies, and retry
+attempt (its turn, source, bounded `input_through` event, dependencies, and retry
 relationship) and is committed by the engine before the driver runs. The engine
 records the terminal `ModelResponse` it receives and completes its
 `output_event_ids` from the outputs committed during that call.
@@ -172,9 +172,9 @@ Large or binary content belongs in a content store and is referenced by a strong
 ### Turns
 
 `TurnStart` records that a turn began. It references the `User` event that
-prompted it, when one did. It records the input position selected at start.
-`TurnEnd` records the terminal outcome of the turn: `succeeded`, or `failed`
-with the portable failure details.
+prompted it, when one did. It records the input boundary event selected at
+start. `TurnEnd` records the terminal outcome of the turn: `succeeded`, or
+`failed` with the portable failure details.
 
 Assistant output is content. It is not turn completion. The continuation of the
 terminal model response decides whether the turn finishes. The attempt outcome
@@ -189,7 +189,7 @@ content consumers render as the answer.
 ### ModelRequest, ModelResponse, And ModelSpecificEvent
 
 `ModelRequest` records one attempt: its turn, the model source, the fixed
-`input_through` position that bounds the conversation used to construct input,
+`input_through` event that bounds the conversation used to construct input,
 and any `depends_on` tool requests it waits for. Retried attempts reference
 their predecessor through `retry_of`; retry scheduling is runtime policy, not a
 requirement of this slice.
@@ -329,22 +329,23 @@ UUID; no other legacy forms are supported.
 
 A complete `ConversationEvent` owns its ID, conversation ID, timestamp, and
 payload. Event construction assigns the ID and timestamp and receives the
-conversation ID; the store preserves them, assigns the record position, and
-restores the original identity and timestamp on load. The storage record holds
-only a position, a schema version, and the complete event, and lives with the
-event-store contract.
+conversation ID; the store preserves them and restores the original identity and
+timestamp on load. The storage record holds a position, a schema version, and
+the complete event, but position and schema version are private storage
+concerns: the store guarantees commit order and callers use event IDs.
 
-Each conversation event also has a monotonically increasing stream position. Identity, order, and semantic relationships serve different purposes:
+Identity and order serve different purposes:
 
 - the conversation ID identifies the conversation to which the event belongs
 - the event ID provides stable identity and is the reference type
-- the position provides authoritative replay order within the conversation
 - the timestamp records observed wall-clock time but does not determine order
 - typed references express semantic relationships
 
-Event positions must not be used as semantic identifiers. Accepted events
-validate that referenced events exist in the same conversation and have the
-expected type; reconstruction performs the same validation on the whole history.
+The store assigns each event a monotonically increasing stream position for
+authoritative replay order, but that position is a private storage concern.
+Accepted events validate that referenced events exist in the same conversation
+and have the expected type; reconstruction performs the same validation on the
+whole history. Callers reference events by their IDs, never their positions.
 
 ## Durability And Projection
 
@@ -368,7 +369,7 @@ is durable by default, and every other payload is durable;
 `ConversationEvent::persistence()` exposes it. The session applies the policy
 through its normal event handling: every event receives an identity and
 timestamp and reaches live subscribers, and only durable events are appended to
-the store and receive a position. Unpersisted events never enter reconstructed
+the store. Unpersisted events never enter reconstructed
 conversation state or provider input, do not claim model outputs, and do not
 trigger tool execution. A driver marks intermediate model output and tool-call
 construction progress as unpersisted `ModelSpecificEvent` values, while the
@@ -377,9 +378,9 @@ remain durable and self-contained. The persisted history must remain sufficient
 to replay and continue the conversation without any unpersisted events;
 reconstruction and provider input never depend on them.
 
-Event construction assigns identity and timestamp. The append boundary
-preserves them and assigns position. The session records the terminal turn
-outcome as `TurnEnd`:
+Event construction assigns identity and timestamp. The append boundary preserves
+them and the store assigns positions privately. The session records the terminal
+turn outcome as `TurnEnd`:
 
 - a response with `complete` ends the turn with its outcome
 - a response with `continue` keeps the turn open

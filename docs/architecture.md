@@ -43,11 +43,12 @@ the `tog` executable. Each model-driver provider lives in its own crate:
 completions API, `tog-driver-openrouter-responses` for OpenRouter's Responses
 API, and `tog-driver-gemini-interactions` for Google's Gemini Interactions API.
 
-Within the workspace, `Conversation` defines the event model, `ModelDriver` its
-provider boundary, and each driver crate its concrete integration.
-`ConversationSession` coordinates a bounded loop with sequential tool execution.
-The CLI selects a driver, local storage, and concrete tools. Assets are immutable
-files managed through `AssetStore`.
+Within the workspace, `Conversation` defines the event model, `ConversationStore`
+its retrieval-and-append contract, `ModelDriver` the provider boundary, and each
+driver crate its concrete integration. `ConversationSession` coordinates a
+bounded loop with sequential tool execution. The CLI selects a driver, local
+storage, and concrete tools. Assets are immutable files managed through
+`AssetStore`.
 
 The context/session model must not be inferred from the existing
 `ConversationSession` name. Daemon scheduling, automatic recovery and retries,

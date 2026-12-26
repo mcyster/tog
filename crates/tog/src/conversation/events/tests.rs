@@ -10,14 +10,9 @@ use super::{
     ToolRequest, ToolResponse, Tools, TurnEnd, TurnOutcome, TurnStart, Usage, User, UserContent,
 };
 use crate::conversation::{ConversationEvent, ConversationEventPayload, ConversationId};
-use crate::conversation_event_store::ConversationEventRecord;
 
-fn record(
-    conversation_id: ConversationId,
-    position: u64,
-    payload: ConversationEventPayload,
-) -> ConversationEventRecord {
-    ConversationEventRecord::new(position, ConversationEvent::new(conversation_id, payload))
+fn record(conversation_id: ConversationId, payload: ConversationEventPayload) -> ConversationEvent {
+    ConversationEvent::new(conversation_id, payload)
 }
 
 #[test]
@@ -64,7 +59,6 @@ fn event_records_serialize_with_a_flat_type_discriminator() {
     let conversation_id = ConversationId::new();
     let user = record(
         conversation_id,
-        0,
         ConversationEventPayload::User(
             User::new(vec![UserContent::Text("Hello".to_owned())])
                 .expect("the user event should be valid"),
@@ -86,7 +80,7 @@ fn event_records_serialize_with_a_flat_type_discriminator() {
     assert!(value.get("kind").is_none());
     assert!(value.get("event").is_none());
     assert!(value.get("payload").is_none());
-    let restored: ConversationEventRecord =
+    let restored: ConversationEvent =
         serde_json::from_value(value).expect("the record should deserialize");
     assert_eq!(restored, user);
 }
@@ -101,7 +95,7 @@ fn every_event_kind_keeps_its_stable_discriminator() {
     )]);
     let events = [
         (
-            ConversationEventPayload::TurnStart(TurnStart::new(None, 0)),
+            ConversationEventPayload::TurnStart(TurnStart::new(None, id)),
             "turn_start",
         ),
         (
@@ -112,7 +106,7 @@ fn every_event_kind_keeps_its_stable_discriminator() {
         ),
         (
             ConversationEventPayload::ModelRequest(
-                ModelRequest::new(id, source(), 0, Vec::new(), None, None)
+                ModelRequest::new(id, source(), id, Vec::new(), None, None)
                     .expect("the model request should be valid"),
             ),
             "model_request",
@@ -191,7 +185,7 @@ fn every_event_kind_keeps_its_stable_discriminator() {
     ];
 
     for (payload, expected_type) in events {
-        let value = serde_json::to_value(record(conversation_id, 0, payload))
+        let value = serde_json::to_value(record(conversation_id, payload))
             .expect("the record should serialize");
         assert_eq!(
             value["type"], expected_type,
@@ -274,7 +268,6 @@ fn a_tools_event_persists_full_definitions_with_availability() {
     ]);
     let event = record(
         conversation_id,
-        0,
         ConversationEventPayload::Tools(tools.clone()),
     );
 
@@ -283,11 +276,11 @@ fn a_tools_event_persists_full_definitions_with_availability() {
     assert_eq!(value["tools"][0]["availability"], "immediate");
     assert_eq!(value["tools"][1]["availability"], "discoverable");
     assert_eq!(value["tools"][0]["definition"]["name"], "shell");
-    let restored: ConversationEventRecord =
+    let restored: ConversationEvent =
         serde_json::from_value(value).expect("the tools event should deserialize");
     assert_eq!(restored, event);
     assert!(matches!(
-        restored.event().payload(),
+        restored.payload(),
         ConversationEventPayload::Tools(restored_tools) if restored_tools == &tools
     ));
 }
@@ -506,24 +499,24 @@ fn event_payloads_describe_themselves_concisely() {
                 User::new(vec![UserContent::Text("test 123".to_owned())])
                     .expect("the user event should be valid"),
             ),
-            "user test 123",
+            "user test 123".to_owned(),
         ),
         (
-            ConversationEventPayload::TurnStart(TurnStart::new(None, 3)),
-            "turn_start input through 3",
+            ConversationEventPayload::TurnStart(TurnStart::new(None, id)),
+            format!("turn_start input through {id}"),
         ),
         (
             ConversationEventPayload::TurnEnd(
                 TurnEnd::new(id, TurnOutcome::Succeeded).expect("the turn end should be valid"),
             ),
-            "turn_end succeeded",
+            "turn_end succeeded".to_owned(),
         ),
         (
             ConversationEventPayload::AssistantResponse(
                 AssistantResponse::new(id, "Hello, world.".to_owned())
                     .expect("the assistant response should be valid"),
             ),
-            "assistant_response Hello, world.",
+            "assistant_response Hello, world.".to_owned(),
         ),
         (
             ConversationEventPayload::ToolRequest(
@@ -536,21 +529,21 @@ fn event_payloads_describe_themselves_concisely() {
                 )
                 .expect("the tool request should be valid"),
             ),
-            r#"tool_request shell({"command":"echo \"test 123\""})"#,
+            r#"tool_request shell({"command":"echo \"test 123\""})"#.to_owned(),
         ),
         (
             ConversationEventPayload::ToolResponse(ToolResponse::new(
                 id,
                 ToolOutcome::succeeded(json!({ "ok": true })),
             )),
-            r#"tool_response {"ok":true}"#,
+            r#"tool_response {"ok":true}"#.to_owned(),
         ),
         (
             ConversationEventPayload::ModelRequest(
-                ModelRequest::new(id, source(), 0, Vec::new(), None, None)
+                ModelRequest::new(id, source(), id, Vec::new(), None, None)
                     .expect("the model request should be valid"),
             ),
-            "model_request test/test-model input through 0",
+            format!("model_request test/test-model input through {id}"),
         ),
         (
             ConversationEventPayload::ModelResponse(
@@ -563,7 +556,7 @@ fn event_payloads_describe_themselves_concisely() {
                 )
                 .expect("the model response should be valid"),
             ),
-            "model_response succeeded complete with 0 outputs",
+            "model_response succeeded complete with 0 outputs".to_owned(),
         ),
         (
             ConversationEventPayload::ModelSpecificEvent(
@@ -576,13 +569,13 @@ fn event_payloads_describe_themselves_concisely() {
                 )
                 .expect("the model specific event should be valid"),
             ),
-            "model_specific_event reasoning: Thinking.",
+            "model_specific_event reasoning: Thinking.".to_owned(),
         ),
         (
             ConversationEventPayload::Automation(
                 Automation::new("auto".to_owned()).expect("the automation should be valid"),
             ),
-            "automation auto",
+            "automation auto".to_owned(),
         ),
         (
             ConversationEventPayload::Context(
@@ -593,9 +586,12 @@ fn event_payloads_describe_themselves_concisely() {
                 )
                 .expect("the context should be valid"),
             ),
-            "context workspace (tog.workspace)",
+            "context workspace (tog.workspace)".to_owned(),
         ),
-        (ConversationEventPayload::Tools(tools), "tools shell"),
+        (
+            ConversationEventPayload::Tools(tools),
+            "tools shell".to_owned(),
+        ),
     ];
 
     for (payload, expected) in cases {

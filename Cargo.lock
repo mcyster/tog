@@ -1551,6 +1551,7 @@ dependencies = [
 name = "tog-store-local"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "schemars",
  "serde",
  "serde_json",

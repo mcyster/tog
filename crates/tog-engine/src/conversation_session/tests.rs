@@ -12,19 +12,20 @@ use serde_json::{Value, json};
 
 use super::{ConversationSession, ConversationSessionProgress, MAXIMUM_CONTINUATION_ROUNDS};
 use tog::conversation::{
-    AssistantResponse, ConversationEventId, ConversationEventPayload, FailureCategory,
-    ModelContinuation, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent,
-    OperationFailure, ProviderId, ToolOutcome, ToolRequest, TurnOutcome, UserContent,
+    AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
+    FailureCategory, ModelContinuation, ModelId, ModelOutcome, ModelResponse, ModelSource,
+    ModelSpecificEvent, OperationFailure, ProviderId, ToolOutcome, ToolRequest, TurnOutcome,
+    UserContent,
 };
 use tog::conversation::{ToolAvailability, ToolDefinition, ToolName};
-use tog::conversation_event_store::{ConversationEventRecord, ConversationEventStore};
+use tog::conversation_store::ConversationStore;
 use tog::model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
 };
 use tog_context::toolset::ExecutableTool;
 use tog_context::toolset::ToolRegistry;
-use tog_store_local::FileEventStore;
+use tog_store_local::FileConversationStore;
 use tog_tools::ShellTools;
 
 fn source() -> ModelSource {
@@ -194,7 +195,7 @@ fn bind_outputs(
 struct ScriptedInvocation {
     available_tools: Vec<String>,
     tool_responses: Vec<ToolOutcome>,
-    events: Vec<ConversationEventRecord>,
+    events: Vec<ConversationEvent>,
 }
 
 struct ScriptedDriver {
@@ -250,7 +251,7 @@ impl ModelDriver for ScriptedDriver {
         let tool_responses = input
             .events()
             .iter()
-            .filter_map(|event| match event.event().payload() {
+            .filter_map(|event| match event.payload() {
                 ConversationEventPayload::ToolResponse(response) => {
                     Some(response.outcome().clone())
                 }
@@ -352,11 +353,13 @@ impl ExecutableTool for ObservingTool {
 fn loaded_events(
     directory: &std::path::Path,
     conversation_id: tog::conversation::ConversationId,
-) -> Vec<ConversationEventRecord> {
-    FileEventStore::new(directory.to_path_buf())
+) -> Vec<ConversationEvent> {
+    FileConversationStore::new(directory.to_path_buf())
         .expect("the store should reopen")
-        .load(conversation_id)
+        .get(conversation_id)
         .expect("the conversation should load")
+        .events()
+        .to_vec()
 }
 
 fn event_type(event: &ConversationEventPayload) -> &'static str {
@@ -385,7 +388,7 @@ async fn a_successful_turn_records_turn_lifecycle() {
         completed_response(),
     ]]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         ToolRegistry::default(),
     );
@@ -412,7 +415,7 @@ async fn a_successful_turn_records_turn_lifecycle() {
     );
     let event_types = loaded_events(&directory, conversation_id)
         .iter()
-        .map(|event| event_type(event.event().payload()))
+        .map(|event| event_type(event.payload()))
         .collect::<Vec<_>>();
     assert!(matches!(
         event_types.as_slice(),
@@ -436,7 +439,7 @@ async fn the_session_exposes_registered_tools_as_immediate() {
         completed_response(),
     ]]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         shell_registry(),
     );
@@ -452,7 +455,7 @@ async fn the_session_exposes_registered_tools_as_immediate() {
     let events = loaded_events(&directory, conversation_id);
     let tools_event = events
         .iter()
-        .find_map(|event| match event.event().payload() {
+        .find_map(|event| match event.payload() {
             ConversationEventPayload::Tools(tools) => Some(tools),
             _ => None,
         })
@@ -477,7 +480,7 @@ async fn the_session_exposes_registered_tools_as_immediate() {
 #[tokio::test]
 async fn a_failed_terminal_outcome_fails_the_turn() {
     let session = ConversationSession::create(
-        FileEventStore::new(temporary_directory()).expect("the store should be created"),
+        FileConversationStore::new(temporary_directory()).expect("the store should be created"),
         Box::new(ScriptedDriver::new(vec![vec![failed_response(
             FailureCategory::ProviderFailure,
         )]])),
@@ -500,7 +503,7 @@ async fn a_failed_terminal_outcome_fails_the_turn() {
 async fn a_stream_that_ends_without_a_terminal_response_fails_the_turn_explicitly() {
     let directory = temporary_directory();
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(ScriptedDriver::new(vec![vec![assistant_response()]])),
         ToolRegistry::default(),
     );
@@ -520,19 +523,14 @@ async fn a_stream_that_ends_without_a_terminal_response_fails_the_turn_explicitl
     let events = loaded_events(&directory, conversation_id);
     let model_responses = events
         .iter()
-        .filter(|event| {
-            matches!(
-                event.event().payload(),
-                ConversationEventPayload::ModelResponse(_)
-            )
-        })
+        .filter(|event| matches!(event.payload(), ConversationEventPayload::ModelResponse(_)))
         .count();
     assert_eq!(
         model_responses, 1,
         "the engine records one terminal response"
     );
     assert!(matches!(
-        events.last().map(|event| event.event().payload()),
+        events.last().map(|event| event.payload()),
         Some(ConversationEventPayload::TurnEnd(turn_end))
             if matches!(turn_end.outcome(), TurnOutcome::Failed { .. })
     ));
@@ -545,7 +543,7 @@ async fn a_terminal_response_followed_by_more_output_is_a_contract_error() {
         assistant_response(),
     ]]));
     let session = ConversationSession::create(
-        FileEventStore::new(temporary_directory()).expect("the store should be created"),
+        FileConversationStore::new(temporary_directory()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         ToolRegistry::default(),
     );
@@ -571,7 +569,7 @@ async fn a_shell_request_executes_and_its_response_reaches_the_next_invocation()
         vec![assistant_response(), completed_response()],
     ]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         shell_registry(),
     );
@@ -606,7 +604,7 @@ async fn a_shell_request_executes_and_its_response_reaches_the_next_invocation()
     drop(invocations);
     let events = loaded_events(&directory, conversation_id);
     assert!(events.iter().any(|event| matches!(
-        event.event().payload(),
+        event.payload(),
         ConversationEventPayload::ToolResponse(response)
             if matches!(response.outcome(), ToolOutcome::Succeeded { value } if value["state"]["output"] == "hello")
     )));
@@ -629,7 +627,7 @@ async fn multiple_requests_execute_sequentially_in_request_order() {
         vec![assistant_response(), completed_response()],
     ]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         registry,
     );
@@ -676,7 +674,7 @@ async fn assistant_text_with_tool_requests_does_not_complete_the_turn() {
         vec![assistant_response(), completed_response()],
     ]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         registry,
     );
@@ -706,12 +704,7 @@ async fn assistant_text_with_tool_requests_does_not_complete_the_turn() {
     assert_eq!(
         events
             .iter()
-            .filter(|event| {
-                matches!(
-                    event.event().payload(),
-                    ConversationEventPayload::TurnEnd(_)
-                )
-            })
+            .filter(|event| { matches!(event.payload(), ConversationEventPayload::TurnEnd(_)) })
             .count(),
         1,
         "the turn must complete exactly once"
@@ -729,7 +722,7 @@ async fn a_tool_execution_problem_is_returned_to_the_model_without_failing_the_t
         vec![assistant_response(), completed_response()],
     ]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         ToolRegistry::default(),
     );
@@ -761,16 +754,14 @@ async fn a_tool_execution_problem_is_returned_to_the_model_without_failing_the_t
     let events = loaded_events(&directory, conversation_id);
     let tool_request = events
         .iter()
-        .find_map(|event| match event.event().payload() {
-            ConversationEventPayload::ToolRequest(request) => {
-                Some((event.event().id(), request.clone()))
-            }
+        .find_map(|event| match event.payload() {
+            ConversationEventPayload::ToolRequest(request) => Some((event.id(), request.clone())),
             _ => None,
         })
         .expect("the tool request should be persisted");
     let tool_response = events
         .iter()
-        .find_map(|event| match event.event().payload() {
+        .find_map(|event| match event.payload() {
             ConversationEventPayload::ToolResponse(response) => Some(response.clone()),
             _ => None,
         })
@@ -790,7 +781,7 @@ async fn a_continue_without_tool_requests_invokes_the_model_again() {
         vec![assistant_response(), completed_response()],
     ]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         ToolRegistry::default(),
     );
@@ -823,14 +814,13 @@ async fn a_continue_without_tool_requests_invokes_the_model_again() {
     drop(invocations);
     let events = loaded_events(&directory, conversation_id);
     assert!(
-        events.iter().all(|event| !matches!(
-            event.event().payload(),
-            ConversationEventPayload::ToolResponse(_)
-        )),
+        events
+            .iter()
+            .all(|event| !matches!(event.payload(), ConversationEventPayload::ToolResponse(_))),
         "no tool responses are recorded without tool requests"
     );
     assert!(matches!(
-        events.last().map(|event| event.event().payload()),
+        events.last().map(|event| event.payload()),
         Some(ConversationEventPayload::TurnEnd(turn_end))
             if matches!(turn_end.outcome(), TurnOutcome::Succeeded)
     ));
@@ -844,7 +834,7 @@ async fn a_failed_attempt_can_request_continuation_and_the_turn_still_succeeds()
         vec![assistant_response(), completed_response()],
     ]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         ToolRegistry::default(),
     );
@@ -874,7 +864,7 @@ async fn a_failed_attempt_can_request_continuation_and_the_turn_still_succeeds()
     let events = loaded_events(&directory, conversation_id);
     let model_responses = events
         .iter()
-        .filter_map(|event| match event.event().payload() {
+        .filter_map(|event| match event.payload() {
             ConversationEventPayload::ModelResponse(response) => {
                 Some((response.outcome().clone(), response.continuation()))
             }
@@ -892,7 +882,7 @@ async fn a_failed_attempt_can_request_continuation_and_the_turn_still_succeeds()
     assert!(matches!(model_responses[0].0, ModelOutcome::Failed { .. }));
     assert!(matches!(model_responses[1].0, ModelOutcome::Succeeded));
     assert!(matches!(
-        events.last().map(|event| event.event().payload()),
+        events.last().map(|event| event.payload()),
         Some(ConversationEventPayload::TurnEnd(turn_end))
             if matches!(turn_end.outcome(), TurnOutcome::Succeeded)
     ));
@@ -908,7 +898,7 @@ async fn a_complete_response_answers_unexecuted_tool_requests_with_durable_failu
         completed_response(),
     ]]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         registry,
     );
@@ -938,7 +928,7 @@ async fn a_complete_response_answers_unexecuted_tool_requests_with_durable_failu
     let events = loaded_events(&directory, conversation_id);
     let model_response = events
         .iter()
-        .find_map(|event| match event.event().payload() {
+        .find_map(|event| match event.payload() {
             ConversationEventPayload::ModelResponse(response) => Some(response),
             _ => None,
         })
@@ -950,7 +940,7 @@ async fn a_complete_response_answers_unexecuted_tool_requests_with_durable_failu
     );
     let tool_responses = events
         .iter()
-        .filter_map(|event| match event.event().payload() {
+        .filter_map(|event| match event.payload() {
             ConversationEventPayload::ToolResponse(response) => Some(response),
             _ => None,
         })
@@ -968,7 +958,7 @@ async fn a_complete_response_answers_unexecuted_tool_requests_with_durable_failu
                     == "The tool was not executed because the model response completed the turn."
     ));
     assert!(matches!(
-        events.last().map(|event| event.event().payload()),
+        events.last().map(|event| event.payload()),
         Some(ConversationEventPayload::TurnEnd(turn_end))
             if matches!(turn_end.outcome(), TurnOutcome::Succeeded)
     ));
@@ -986,7 +976,7 @@ async fn reaching_the_continuation_limit_is_reported_explicitly() {
         })
         .collect();
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(ScriptedDriver::new(script)),
         ToolRegistry::default(),
     );
@@ -1005,7 +995,7 @@ async fn reaching_the_continuation_limit_is_reported_explicitly() {
     );
     let events = loaded_events(&directory, conversation_id);
     assert!(matches!(
-        events.last().map(|event| event.event().payload()),
+        events.last().map(|event| event.payload()),
         Some(ConversationEventPayload::TurnEnd(turn_end))
             if matches!(turn_end.outcome(), TurnOutcome::Failed { .. })
     ));
@@ -1019,7 +1009,7 @@ async fn reopening_a_conversation_continues_without_new_input() {
         completed_response(),
     ]]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&first_driver))),
         ToolRegistry::default(),
     );
@@ -1041,7 +1031,7 @@ async fn reopening_a_conversation_continues_without_new_input() {
     ]]));
     let reopened = ConversationSession::open(
         conversation_id,
-        FileEventStore::new(directory.clone()).expect("the store should reopen"),
+        FileConversationStore::new(directory.clone()).expect("the store should reopen"),
         Box::new(SharedScriptedDriver(Arc::clone(&second_driver))),
         ToolRegistry::default(),
     )
@@ -1061,9 +1051,7 @@ async fn reopening_a_conversation_continues_without_new_input() {
             .expect("the invocation list should lock")[0]
             .events
             .iter()
-            .filter(|event| {
-                matches!(event.event().payload(), ConversationEventPayload::User(_))
-            })
+            .filter(|event| { matches!(event.payload(), ConversationEventPayload::User(_)) })
             .count(),
         1,
         "the reopened session replays the committed user event"
@@ -1076,7 +1064,7 @@ async fn reopening_a_conversation_continues_without_new_input() {
     let first_user = first_invocation[0]
         .events
         .iter()
-        .find(|event| matches!(event.event().payload(), ConversationEventPayload::User(_)))
+        .find(|event| matches!(event.payload(), ConversationEventPayload::User(_)))
         .expect("the first session invoked with the user event");
     let second_invocation = second_driver
         .invocations
@@ -1085,18 +1073,14 @@ async fn reopening_a_conversation_continues_without_new_input() {
     let replayed_user = second_invocation[0]
         .events
         .iter()
-        .find(|event| matches!(event.event().payload(), ConversationEventPayload::User(_)))
+        .find(|event| matches!(event.payload(), ConversationEventPayload::User(_)))
         .expect("the reopened session replayed the user event");
     assert_eq!(
-        replayed_user.event().id(),
-        first_user.event().id(),
+        replayed_user.id(),
+        first_user.id(),
         "the replayed event keeps its original identity"
     );
-    assert!(
-        recorded
-            .iter()
-            .any(|event| event.event().id() == first_user.event().id())
-    );
+    assert!(recorded.iter().any(|event| event.id() == first_user.id()));
 }
 
 #[tokio::test]
@@ -1112,7 +1096,7 @@ async fn the_second_invocation_depends_on_the_tool_requests_it_wait_for() {
         vec![assistant_response(), completed_response()],
     ]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         registry,
     );
@@ -1128,14 +1112,14 @@ async fn the_second_invocation_depends_on_the_tool_requests_it_wait_for() {
     let events = loaded_events(&directory, conversation_id);
     let tool_request_id = events
         .iter()
-        .find_map(|event| match event.event().payload() {
-            ConversationEventPayload::ToolRequest(_) => Some(event.event().id()),
+        .find_map(|event| match event.payload() {
+            ConversationEventPayload::ToolRequest(_) => Some(event.id()),
             _ => None,
         })
         .expect("the tool request should be recorded");
     let second_model_request = events
         .iter()
-        .filter_map(|event| match event.event().payload() {
+        .filter_map(|event| match event.payload() {
             ConversationEventPayload::ModelRequest(request) => Some(request.clone()),
             _ => None,
         })
@@ -1156,7 +1140,7 @@ async fn unpersisted_events_reach_live_subscribers_without_entering_history() {
         vec![assistant_response(), completed_response()],
     ]));
     let session = ConversationSession::create(
-        FileEventStore::new(directory.clone()).expect("the store should be created"),
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
         ToolRegistry::default(),
     );
@@ -1191,22 +1175,16 @@ async fn unpersisted_events_reach_live_subscribers_without_entering_history() {
     let recorded = loaded_events(&directory, conversation_id);
     assert!(
         !recorded.iter().any(|event| matches!(
-            event.event().payload(),
+            event.payload(),
             ConversationEventPayload::ModelSpecificEvent(_)
         )),
         "the unpersisted event must not be stored"
     );
-    let recorded_ids = recorded
-        .iter()
-        .map(|event| event.event().id())
-        .collect::<Vec<_>>();
-    for response in recorded
-        .iter()
-        .filter_map(|event| match event.event().payload() {
-            ConversationEventPayload::ModelResponse(response) => Some(response),
-            _ => None,
-        })
-    {
+    let recorded_ids = recorded.iter().map(|event| event.id()).collect::<Vec<_>>();
+    for response in recorded.iter().filter_map(|event| match event.payload() {
+        ConversationEventPayload::ModelResponse(response) => Some(response),
+        _ => None,
+    }) {
         for output_id in response.output_event_ids() {
             assert!(
                 recorded_ids.contains(output_id),
@@ -1216,13 +1194,13 @@ async fn unpersisted_events_reach_live_subscribers_without_entering_history() {
     }
     assert!(
         recorded.iter().any(|event| matches!(
-            event.event().payload(),
+            event.payload(),
             ConversationEventPayload::AssistantResponse(_)
         )),
         "the durable assistant output remains in history"
     );
     assert!(matches!(
-        recorded.last().map(|event| event.event().payload()),
+        recorded.last().map(|event| event.payload()),
         Some(ConversationEventPayload::TurnEnd(turn_end))
             if matches!(turn_end.outcome(), TurnOutcome::Succeeded)
     ));
@@ -1238,14 +1216,14 @@ async fn unpersisted_events_reach_live_subscribers_without_entering_history() {
     );
     assert!(
         invocations[1].events.iter().all(|event| !matches!(
-            event.event().payload(),
+            event.payload(),
             ConversationEventPayload::ModelSpecificEvent(_)
         )),
         "unpersisted events must not reach subsequent model input"
     );
     assert!(
         invocations[1].events.iter().any(|event| matches!(
-            event.event().payload(),
+            event.payload(),
             ConversationEventPayload::AssistantResponse(_)
         )),
         "durable assistant output reaches subsequent model input"

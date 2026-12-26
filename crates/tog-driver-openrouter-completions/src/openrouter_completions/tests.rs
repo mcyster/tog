@@ -14,7 +14,6 @@ use tog::conversation::{
     ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
 };
 use tog::conversation::{ToolDefinition, ToolName};
-use tog::conversation_event_store::ConversationEventRecord;
 use tog::model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
 
 use super::{
@@ -25,20 +24,14 @@ use super::{
 
 fn conversation_event(
     conversation_id: ConversationId,
-    position: u64,
     content: ConversationEventPayload,
-) -> ConversationEventRecord {
-    ConversationEventRecord::new(position, ConversationEvent::new(conversation_id, content))
+) -> ConversationEvent {
+    ConversationEvent::new(conversation_id, content)
 }
 
-fn user_event(
-    conversation_id: ConversationId,
-    position: u64,
-    text: &str,
-) -> ConversationEventRecord {
+fn user_event(conversation_id: ConversationId, text: &str) -> ConversationEvent {
     conversation_event(
         conversation_id,
-        position,
         ConversationEventPayload::User(
             User::new(vec![UserContent::Text(text.to_owned())])
                 .expect("the user event should be valid"),
@@ -48,21 +41,28 @@ fn user_event(
 
 fn turn_and_request(
     conversation_id: ConversationId,
-) -> (ConversationEventRecord, ConversationEventRecord) {
+    text: &str,
+) -> (ConversationEvent, ConversationEvent, ConversationEvent) {
+    let user = user_event(conversation_id, text);
     let turn_start = conversation_event(
         conversation_id,
-        1,
-        ConversationEventPayload::TurnStart(TurnStart::new(None, 0)),
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user.id()), user.id())),
     );
     let model_request = conversation_event(
         conversation_id,
-        2,
         ConversationEventPayload::ModelRequest(
-            ModelRequest::new(turn_start.event().id(), source(), 1, Vec::new(), None, None)
-                .expect("the model request should be valid"),
+            ModelRequest::new(
+                turn_start.id(),
+                source(),
+                turn_start.id(),
+                Vec::new(),
+                None,
+                None,
+            )
+            .expect("the model request should be valid"),
         ),
     );
-    (turn_start, model_request)
+    (user, turn_start, model_request)
 }
 
 fn source() -> ModelSource {
@@ -75,17 +75,16 @@ fn source() -> ModelSource {
 #[test]
 fn chat_messages_projects_canonical_events_and_ignores_auxiliary_records() {
     let conversation_id = ConversationId::new();
-    let (turn_start, model_request) = turn_and_request(conversation_id);
-    let request_id = model_request.event().id();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = model_request.id();
     let assistant = AssistantResponse::new(request_id, "Hello.".to_owned())
         .expect("the assistant response should be valid");
     let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Hello"),
+        user,
         turn_start,
         model_request,
         conversation_event(
             conversation_id,
-            3,
             ConversationEventPayload::AssistantResponse(assistant),
         ),
     ])
@@ -145,8 +144,8 @@ fn provider_tools_translate_definitions_into_chat_function_format() {
 #[test]
 fn chat_messages_reconstructs_tool_requests_and_responses() {
     let conversation_id = ConversationId::new();
-    let (turn_start, model_request) = turn_and_request(conversation_id);
-    let request_id = model_request.event().id();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run pwd");
+    let request_id = model_request.id();
     let model_data = ModelData::new(Map::from_iter([(
         "call_id".to_owned(),
         Value::String("call_native".to_owned()),
@@ -161,20 +160,18 @@ fn chat_messages_reconstructs_tool_requests_and_responses() {
     .expect("the tool request should be valid");
     let tool_request_record = conversation_event(
         conversation_id,
-        3,
         ConversationEventPayload::ToolRequest(request),
     );
-    let tool_request_id = tool_request_record.event().id();
+    let tool_request_id = tool_request_record.id();
     let response_record = conversation_event(
         conversation_id,
-        4,
         ConversationEventPayload::ToolResponse(ToolResponse::new(
             tool_request_id,
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
     let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Run pwd"),
+        user,
         turn_start,
         model_request,
         tool_request_record,
@@ -209,15 +206,13 @@ fn chat_messages_reconstructs_tool_requests_and_responses() {
 
 fn tool_request_event(
     conversation_id: ConversationId,
-    position: u64,
     model_request_id: ConversationEventId,
     name: &str,
     arguments: Value,
     data: Option<ModelData>,
-) -> ConversationEventRecord {
+) -> ConversationEvent {
     conversation_event(
         conversation_id,
-        position,
         ConversationEventPayload::ToolRequest(
             ToolRequest::try_new(
                 model_request_id,
@@ -233,11 +228,10 @@ fn tool_request_event(
 #[test]
 fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
     let conversation_id = ConversationId::new();
-    let (turn_start, model_request) = turn_and_request(conversation_id);
-    let request_id = model_request.event().id();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run both");
+    let request_id = model_request.id();
     let first_request = tool_request_event(
         conversation_id,
-        3,
         request_id,
         "shell",
         json!({ "command": "pwd" }),
@@ -245,23 +239,21 @@ fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
     );
     let second_request = tool_request_event(
         conversation_id,
-        4,
         request_id,
         "shell",
         json!({ "command": "ls" }),
         None,
     );
-    let first_request_id = first_request.event().id();
-    let second_request_id = second_request.event().id();
+    let first_request_id = first_request.id();
+    let second_request_id = second_request.id();
     let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Run both"),
+        user,
         turn_start,
         model_request,
         first_request,
         second_request,
         conversation_event(
             conversation_id,
-            5,
             ConversationEventPayload::ToolResponse(ToolResponse::new(
                 first_request_id,
                 ToolOutcome::succeeded(json!({ "stdout": "/" })),
@@ -269,7 +261,6 @@ fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
         ),
         conversation_event(
             conversation_id,
-            6,
             ConversationEventPayload::ToolResponse(ToolResponse::new(
                 second_request_id,
                 ToolOutcome::succeeded(json!({ "stdout": "/" })),
@@ -306,25 +297,23 @@ fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
 #[test]
 fn chat_messages_falls_back_to_the_event_id_when_no_provider_call_id() {
     let conversation_id = ConversationId::new();
-    let (turn_start, model_request) = turn_and_request(conversation_id);
-    let request_id = model_request.event().id();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run pwd");
+    let request_id = model_request.id();
     let request_record = tool_request_event(
         conversation_id,
-        3,
         request_id,
         "shell",
         json!({ "command": "pwd" }),
         None,
     );
-    let fallback_id = request_record.event().id();
+    let fallback_id = request_record.id();
     let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Run pwd"),
+        user,
         turn_start,
         model_request,
         request_record,
         conversation_event(
             conversation_id,
-            4,
             ConversationEventPayload::ToolResponse(ToolResponse::new(
                 fallback_id,
                 ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
@@ -996,13 +985,18 @@ fn a_context_limit_http_response_is_a_semantic_context_limit() {
 
 fn test_conversation(text: &str) -> ConversationHistory {
     let conversation_id = ConversationId::new();
-    ConversationHistory::from_events(vec![user_event(conversation_id, 0, text)])
+    ConversationHistory::from_events(vec![user_event(conversation_id, text)])
         .expect("the conversation should be valid")
 }
 
 fn driver_request(conversation: &dyn Conversation) -> TurnInput<'_> {
     let model_request_id = ConversationEventId::new();
-    TurnInput::new(conversation, model_request_id, 0)
+    let boundary = conversation
+        .events()
+        .last()
+        .map(|event| event.id())
+        .expect("the conversation has events");
+    TurnInput::new(conversation, model_request_id, boundary)
 }
 
 fn read_request(connection: &TcpStream) -> Value {

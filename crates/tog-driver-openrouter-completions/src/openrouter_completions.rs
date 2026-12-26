@@ -10,6 +10,7 @@ use reqwest::StatusCode;
 use schemars::Schema;
 use serde_json::{Map, Value, json};
 
+use tog::conversation::ConversationEvent;
 use tog::conversation::{
     AssistantResponse, ConversationEventId, ConversationEventPayload, FailureCategory,
     InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
@@ -17,7 +18,6 @@ use tog::conversation::{
     ModelSpecificEvent, OperationFailure, ProviderId, ToolRequest, Usage, UserContent,
 };
 use tog::conversation::{ToolAvailability, ToolName};
-use tog::conversation_event_store::ConversationEventRecord;
 use tog::model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
@@ -213,12 +213,11 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
     }
 }
 
-fn chat_messages(events: &[ConversationEventRecord]) -> Value {
+fn chat_messages(events: &[ConversationEvent]) -> Value {
     let provider_call_ids = provider_tool_call_ids(events);
     let mut messages = Vec::<Value>::new();
     let mut open_assistant: Option<(usize, ConversationEventId)> = None;
-    for record in events {
-        let event = record.event();
+    for event in events {
         let content = match event.payload() {
             ConversationEventPayload::User(user) => {
                 let text = user
@@ -323,14 +322,12 @@ fn provider_schema(schema: &Schema) -> Value {
     schema
 }
 
-fn provider_tool_call_ids(
-    events: &[ConversationEventRecord],
-) -> HashMap<ConversationEventId, String> {
+fn provider_tool_call_ids(events: &[ConversationEvent]) -> HashMap<ConversationEventId, String> {
     events
         .iter()
-        .filter_map(|record| match record.event().payload() {
+        .filter_map(|event| match event.payload() {
             ConversationEventPayload::ToolRequest(request) => {
-                provider_tool_call_id(request).map(|call_id| (record.event().id(), call_id))
+                provider_tool_call_id(request).map(|call_id| (event.id(), call_id))
             }
             _ => None,
         })
