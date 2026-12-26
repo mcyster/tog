@@ -1,9 +1,12 @@
 use std::collections::HashMap;
+use std::error::Error;
+use std::fmt::{Display, Formatter};
 
 use super::Conversation;
-use crate::conversation::events::ConversationEventPayload;
+use crate::conversation::events::{
+    ConversationEvent, ConversationEventId, ConversationEventPayload,
+};
 use crate::conversation::{Context, Tools};
-use crate::conversation_event_store::ConversationEventRecord;
 
 pub struct ConversationView<'conversation> {
     conversation: &'conversation dyn Conversation,
@@ -14,17 +17,20 @@ impl<'conversation> ConversationView<'conversation> {
         Self { conversation }
     }
 
-    pub fn events(&self) -> &[ConversationEventRecord] {
+    pub fn events(&self) -> &[ConversationEvent] {
         self.conversation.events()
     }
 
-    pub fn events_through(&self, position: u64) -> &[ConversationEventRecord] {
+    pub fn events_through(
+        &self,
+        boundary: ConversationEventId,
+    ) -> Result<&[ConversationEvent], ConversationViewError> {
         let events = self.events();
         events
             .iter()
-            .position(|event| event.position() > position)
-            .map(|boundary| &events[..boundary])
-            .unwrap_or(events)
+            .position(|event| event.id() == boundary)
+            .map(|index| &events[..=index])
+            .ok_or(ConversationViewError(boundary))
     }
 
     pub fn tools(&self) -> Option<&Tools> {
@@ -37,7 +43,7 @@ impl<'conversation> ConversationView<'conversation> {
     ) -> HashMap<&'conversation str, &'conversation Context> {
         let mut effective = HashMap::new();
         for event in self.events() {
-            if let ConversationEventPayload::Context(context) = event.event().payload() {
+            if let ConversationEventPayload::Context(context) = event.payload() {
                 effective.insert(context.name(), context);
             }
         }
@@ -45,12 +51,24 @@ impl<'conversation> ConversationView<'conversation> {
     }
 }
 
-pub fn latest_tools(events: &[ConversationEventRecord]) -> Option<&Tools> {
-    events
-        .iter()
-        .rev()
-        .find_map(|event| match event.event().payload() {
-            ConversationEventPayload::Tools(tools) => Some(tools),
-            _ => None,
-        })
+pub fn latest_tools(events: &[ConversationEvent]) -> Option<&Tools> {
+    events.iter().rev().find_map(|event| match event.payload() {
+        ConversationEventPayload::Tools(tools) => Some(tools),
+        _ => None,
+    })
 }
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct ConversationViewError(pub ConversationEventId);
+
+impl Display for ConversationViewError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "conversation boundary {} must reference a committed event",
+            self.0
+        )
+    }
+}
+
+impl Error for ConversationViewError {}

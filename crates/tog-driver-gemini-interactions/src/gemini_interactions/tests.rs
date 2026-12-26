@@ -13,25 +13,18 @@ use tog::conversation::{
     ModelRequest, ModelSource, ModelSpecificEvent, ProviderId, TurnStart, User, UserContent,
 };
 use tog::conversation::{ToolDefinition, ToolName};
-use tog::conversation_event_store::ConversationEventRecord;
 use tog::model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
 
 pub(super) fn conversation_event(
     conversation_id: ConversationId,
-    position: u64,
     content: ConversationEventPayload,
-) -> ConversationEventRecord {
-    ConversationEventRecord::new(position, ConversationEvent::new(conversation_id, content))
+) -> ConversationEvent {
+    ConversationEvent::new(conversation_id, content)
 }
 
-pub(super) fn user_event(
-    conversation_id: ConversationId,
-    position: u64,
-    text: &str,
-) -> ConversationEventRecord {
+pub(super) fn user_event(conversation_id: ConversationId, text: &str) -> ConversationEvent {
     conversation_event(
         conversation_id,
-        position,
         ConversationEventPayload::User(
             User::new(vec![UserContent::Text(text.to_owned())])
                 .expect("the user event should be valid"),
@@ -41,21 +34,28 @@ pub(super) fn user_event(
 
 pub(super) fn turn_and_request(
     conversation_id: ConversationId,
-) -> (ConversationEventRecord, ConversationEventRecord) {
+    text: &str,
+) -> (ConversationEvent, ConversationEvent, ConversationEvent) {
+    let user = user_event(conversation_id, text);
     let turn_start = conversation_event(
         conversation_id,
-        1,
-        ConversationEventPayload::TurnStart(TurnStart::new(None, 0)),
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user.id()), user.id())),
     );
     let model_request = conversation_event(
         conversation_id,
-        2,
         ConversationEventPayload::ModelRequest(
-            ModelRequest::new(turn_start.event().id(), source(), 1, Vec::new(), None, None)
-                .expect("the model request should be valid"),
+            ModelRequest::new(
+                turn_start.id(),
+                source(),
+                turn_start.id(),
+                Vec::new(),
+                None,
+                None,
+            )
+            .expect("the model request should be valid"),
         ),
     );
-    (turn_start, model_request)
+    (user, turn_start, model_request)
 }
 
 pub(super) fn source() -> ModelSource {
@@ -112,13 +112,18 @@ pub(super) fn thought_event_with_version(
 
 fn test_conversation(text: &str) -> ConversationHistory {
     let conversation_id = ConversationId::new();
-    ConversationHistory::from_events(vec![user_event(conversation_id, 0, text)])
+    ConversationHistory::from_events(vec![user_event(conversation_id, text)])
         .expect("the conversation should be valid")
 }
 
 fn driver_request(conversation: &dyn Conversation) -> TurnInput<'_> {
     let model_request_id = ConversationEventId::new();
-    TurnInput::new(conversation, model_request_id, 0)
+    let boundary = conversation
+        .events()
+        .last()
+        .map(|event| event.id())
+        .expect("the conversation has events");
+    TurnInput::new(conversation, model_request_id, boundary)
 }
 
 fn read_request(connection: &TcpStream) -> (Value, Option<String>) {

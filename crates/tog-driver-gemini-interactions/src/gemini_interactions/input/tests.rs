@@ -8,25 +8,24 @@ use super::super::tests::{
 };
 use super::interactions_input;
 use tog::conversation::{
-    AssistantResponse, Conversation, ConversationEventPayload, ConversationHistory, ConversationId,
-    ModelData, ModelId, ModelRequest, ModelSource, ProviderId, ToolName, ToolOutcome, ToolRequest,
+    AssistantResponse, ConversationEventPayload, ConversationHistory, ConversationId, ModelData,
+    ModelId, ModelRequest, ModelSource, ProviderId, ToolName, ToolOutcome, ToolRequest,
     ToolResponse, TurnStart,
 };
 
 #[test]
 fn interactions_input_projects_canonical_events_in_order() {
     let conversation_id = ConversationId::new();
-    let (turn_start, model_request) = turn_and_request(conversation_id);
-    let request_id = model_request.event().id();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = model_request.id();
     let assistant = AssistantResponse::new(request_id, "Hello.".to_owned())
         .expect("the assistant response should be valid");
     let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Hello"),
+        user,
         turn_start,
         model_request,
         conversation_event(
             conversation_id,
-            3,
             ConversationEventPayload::AssistantResponse(assistant),
         ),
     ])
@@ -51,11 +50,10 @@ fn interactions_input_projects_canonical_events_in_order() {
 #[test]
 fn interactions_input_replays_thought_then_outputs_and_tool_results() {
     let conversation_id = ConversationId::new();
-    let (turn_start, model_request) = turn_and_request(conversation_id);
-    let request_id = model_request.event().id();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run pwd");
+    let request_id = model_request.id();
     let thought_record = conversation_event(
         conversation_id,
-        3,
         thought_event(
             request_id,
             Some("thought_sig"),
@@ -64,7 +62,6 @@ fn interactions_input_replays_thought_then_outputs_and_tool_results() {
     );
     let assistant_record = conversation_event(
         conversation_id,
-        4,
         ConversationEventPayload::AssistantResponse(
             AssistantResponse::new(request_id, "Let me check.".to_owned())
                 .expect("the assistant response should be valid"),
@@ -72,7 +69,6 @@ fn interactions_input_replays_thought_then_outputs_and_tool_results() {
     );
     let tool_request_record = conversation_event(
         conversation_id,
-        5,
         ConversationEventPayload::ToolRequest(
             ToolRequest::try_new(
                 request_id,
@@ -86,17 +82,16 @@ fn interactions_input_replays_thought_then_outputs_and_tool_results() {
             .expect("the tool request should be valid"),
         ),
     );
-    let tool_request_id = tool_request_record.event().id();
+    let tool_request_id = tool_request_record.id();
     let tool_response_record = conversation_event(
         conversation_id,
-        6,
         ConversationEventPayload::ToolResponse(ToolResponse::new(
             tool_request_id,
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
     let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Run pwd"),
+        user,
         turn_start,
         model_request,
         thought_record,
@@ -144,11 +139,10 @@ fn interactions_input_replays_thought_then_outputs_and_tool_results() {
 #[test]
 fn interactions_input_skips_incompatible_thought_and_keeps_portable_outputs() {
     let conversation_id = ConversationId::new();
-    let (turn_start, model_request) = turn_and_request(conversation_id);
-    let request_id = model_request.event().id();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = model_request.id();
     let incompatible_event = conversation_event(
         conversation_id,
-        3,
         super::super::tests::thought_event_with_version(
             request_id,
             Some("thought_old"),
@@ -156,13 +150,9 @@ fn interactions_input_skips_incompatible_thought_and_keeps_portable_outputs() {
             json!([{ "type": "text", "text": "Old." }]),
         ),
     );
-    let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Hello"),
-        turn_start,
-        model_request,
-        incompatible_event,
-    ])
-    .expect("the conversation should be valid");
+    let conversation =
+        ConversationHistory::from_events(vec![user, turn_start, model_request, incompatible_event])
+            .expect("the conversation should be valid");
 
     assert_eq!(
         interactions_input(conversation.events(), &source()),
@@ -179,11 +169,10 @@ fn interactions_input_skips_incompatible_thought_and_keeps_portable_outputs() {
 #[test]
 fn interactions_input_falls_back_to_the_event_id_when_no_provider_call_id() {
     let conversation_id = ConversationId::new();
-    let (turn_start, model_request) = turn_and_request(conversation_id);
-    let request_id = model_request.event().id();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = model_request.id();
     let tool_request_record = conversation_event(
         conversation_id,
-        3,
         ConversationEventPayload::ToolRequest(
             ToolRequest::try_new(
                 request_id,
@@ -194,17 +183,16 @@ fn interactions_input_falls_back_to_the_event_id_when_no_provider_call_id() {
             .expect("the tool request should be valid"),
         ),
     );
-    let tool_request_id = tool_request_record.event().id();
+    let tool_request_id = tool_request_record.id();
     let tool_response_record = conversation_event(
         conversation_id,
-        4,
         ConversationEventPayload::ToolResponse(ToolResponse::new(
             tool_request_id,
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
     let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Run pwd"),
+        user,
         turn_start,
         model_request,
         tool_request_record,
@@ -228,10 +216,10 @@ fn interactions_input_falls_back_to_the_event_id_when_no_provider_call_id() {
 #[test]
 fn interactions_input_skips_thought_from_a_different_model() {
     let conversation_id = ConversationId::new();
+    let user = user_event(conversation_id, "Hello");
     let turn_start = conversation_event(
         conversation_id,
-        1,
-        ConversationEventPayload::TurnStart(TurnStart::new(None, 0)),
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user.id()), user.id())),
     );
     let previous_source = ModelSource::new(
         ProviderId::from_str("gemini").expect("the provider should be valid"),
@@ -239,12 +227,11 @@ fn interactions_input_skips_thought_from_a_different_model() {
     );
     let model_request = conversation_event(
         conversation_id,
-        2,
         ConversationEventPayload::ModelRequest(
             ModelRequest::new(
-                turn_start.event().id(),
+                turn_start.id(),
                 previous_source,
-                1,
+                turn_start.id(),
                 Vec::new(),
                 None,
                 None,
@@ -252,23 +239,18 @@ fn interactions_input_skips_thought_from_a_different_model() {
             .expect("the model request should be valid"),
         ),
     );
-    let request_id = model_request.event().id();
+    let request_id = model_request.id();
     let thought_record = conversation_event(
         conversation_id,
-        3,
         thought_event(
             request_id,
             Some("thought_prev"),
             json!([{ "type": "text", "text": "Old." }]),
         ),
     );
-    let conversation = ConversationHistory::from_events(vec![
-        user_event(conversation_id, 0, "Hello"),
-        turn_start,
-        model_request,
-        thought_record,
-    ])
-    .expect("the conversation should be valid");
+    let conversation =
+        ConversationHistory::from_events(vec![user, turn_start, model_request, thought_record])
+            .expect("the conversation should be valid");
 
     assert_eq!(
         interactions_input(conversation.events(), &source()),

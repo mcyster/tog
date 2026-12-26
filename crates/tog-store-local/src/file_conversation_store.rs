@@ -1,31 +1,47 @@
-use std::fs;
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod lock;
 mod log;
+mod record;
 
 #[cfg(test)]
 mod tests;
 
-use tog::conversation::{ConversationEvent, ConversationId};
-use tog::conversation_event_store::{
-    ConversationEventRecord, ConversationEventStore, ConversationStoreAppendError,
-    ConversationStoreError, ConversationStoreLoadError,
+use tog::conversation::{
+    ConversationEvent, ConversationEventId, ConversationHistory, ConversationId,
 };
+use tog::conversation_store::{ConversationStore, ConversationStoreError, InvalidAppend};
 
 use crate::private_directory;
 
 const CONVERSATIONS_DIRECTORY_NAME: &str = "conversations";
+const LOCK_FILE_NAME: &str = "conversation.lock";
 
-pub struct FileEventStore {
+pub use record::ConversationEventRecord;
+
+pub struct FileConversationStore {
     root_directory: PathBuf,
 }
 
-impl FileEventStore {
+impl FileConversationStore {
     pub fn new(root_directory: PathBuf) -> io::Result<Self> {
         private_directory::create(&root_directory)?;
         private_directory::create(&root_directory.join(CONVERSATIONS_DIRECTORY_NAME))?;
         Ok(Self { root_directory })
+    }
+
+    pub fn read_log(
+        &self,
+        conversation_id: ConversationId,
+    ) -> Result<Vec<ConversationEventRecord>, ConversationStoreError> {
+        let conversation_directory = self.conversation_directory(conversation_id);
+        let Some(log) = log::read(&conversation_directory)? else {
+            return Err(ConversationStoreError::NotFound(conversation_id));
+        };
+        ensure_records_belong_to(conversation_id, &log.events)?;
+        Ok(log.events)
     }
 
     fn conversation_directory(&self, conversation_id: ConversationId) -> PathBuf {
@@ -35,59 +51,50 @@ impl FileEventStore {
     }
 }
 
-impl ConversationEventStore for FileEventStore {
-    fn load(
+impl ConversationStore for FileConversationStore {
+    fn get(
         &self,
         conversation_id: ConversationId,
-    ) -> Result<Vec<ConversationEventRecord>, ConversationStoreLoadError> {
-        let conversation_directory = self.conversation_directory(conversation_id);
-        let Some(log) = log::read(&conversation_directory)? else {
-            return Err(ConversationStoreLoadError::NotFound(conversation_id));
-        };
-        ensure_records_belong_to(conversation_id, &log.events)?;
-        Ok(log.events)
-    }
-
-    fn latest_id(&self) -> Result<Option<ConversationId>, ConversationStoreError> {
-        let conversations_directory = self.root_directory.join(CONVERSATIONS_DIRECTORY_NAME);
-        let mut latest_event: Option<ConversationEventRecord> = None;
-        for directory_entry in fs::read_dir(&conversations_directory)? {
-            let directory_entry = directory_entry?;
-            if !directory_entry.file_type()?.is_dir() {
-                continue;
-            }
-            let Some(last_event) = read_last_event(&directory_entry.path())? else {
-                continue;
-            };
-            if latest_event
-                .as_ref()
-                .is_none_or(|current| last_event.event().timestamp() > current.event().timestamp())
-            {
-                latest_event = Some(last_event);
-            }
-        }
-        Ok(latest_event.map(|event| event.event().conversation_id()))
+    ) -> Result<Box<dyn tog::conversation::Conversation>, ConversationStoreError> {
+        let records = self.read_log(conversation_id)?;
+        let events = records.into_iter().map(|record| record.event).collect();
+        let conversation = ConversationHistory::from_events(events)
+            .map_err(ConversationStoreError::InvalidConversation)?;
+        Ok(Box::new(conversation))
     }
 
     fn append(
         &self,
         conversation_id: ConversationId,
+        after: Option<ConversationEventId>,
         events: Vec<ConversationEvent>,
-    ) -> Result<Vec<ConversationEventRecord>, ConversationStoreAppendError> {
+    ) -> Result<(), ConversationStoreError> {
         if events.is_empty() {
-            return Err(ConversationStoreAppendError::EmptyBatch);
+            return Err(ConversationStoreError::InvalidAppend(
+                InvalidAppend::EmptyBatch,
+            ));
         }
+        ensure_events_belong_to(conversation_id, &events)?;
         let conversation_directory = self.conversation_directory(conversation_id);
         private_directory::create(&conversation_directory)?;
+        let _lock = lock::exclusive(&conversation_directory)?;
         let existing_log = log::read(&conversation_directory)?;
         let existing_events = existing_log
             .as_ref()
             .map(|log| log.events.as_slice())
             .unwrap_or_default();
+        let current_head = existing_events.last().map(|record| record.event.id());
+        if after != current_head {
+            return Err(ConversationStoreError::Conflict {
+                expected: after,
+                current: current_head,
+            });
+        }
+        ensure_unique_event_ids(existing_events, &events)?;
         let previous_position = validate_existing_events(conversation_id, existing_events)?;
         let batch = build_event_batch(previous_position, events)?;
         commit_batch(&conversation_directory, existing_log, &batch)?;
-        Ok(batch)
+        Ok(())
     }
 }
 
@@ -103,10 +110,6 @@ fn commit_batch(
     }
 }
 
-fn read_last_event(conversation_directory: &Path) -> io::Result<Option<ConversationEventRecord>> {
-    Ok(log::read(conversation_directory)?.and_then(|log| log.events.into_iter().last()))
-}
-
 fn validate_existing_events(
     conversation_id: ConversationId,
     existing_events: &[ConversationEventRecord],
@@ -116,7 +119,7 @@ fn validate_existing_events(
     }
     ensure_records_belong_to(conversation_id, existing_events)?;
     log::ensure_contiguous_positions(existing_events)?;
-    Ok(existing_events.last().map(|event| event.position()))
+    Ok(existing_events.last().map(|event| event.position))
 }
 
 fn ensure_records_belong_to(
@@ -124,8 +127,45 @@ fn ensure_records_belong_to(
     events: &[ConversationEventRecord],
 ) -> Result<(), ConversationStoreError> {
     for event in events {
-        if event.event().conversation_id() != conversation_id {
+        if event.event.conversation_id() != conversation_id {
             return Err(ConversationStoreError::CorruptData);
+        }
+    }
+    Ok(())
+}
+
+fn ensure_events_belong_to(
+    conversation_id: ConversationId,
+    events: &[ConversationEvent],
+) -> Result<(), ConversationStoreError> {
+    for event in events {
+        if event.conversation_id() != conversation_id {
+            return Err(ConversationStoreError::InvalidAppend(
+                InvalidAppend::WrongConversation {
+                    expected: conversation_id,
+                    found: event.conversation_id(),
+                },
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn ensure_unique_event_ids(
+    existing_events: &[ConversationEventRecord],
+    new_events: &[ConversationEvent],
+) -> Result<(), ConversationStoreError> {
+    let mut seen = existing_events
+        .iter()
+        .map(|record| record.event.id())
+        .collect::<HashSet<_>>();
+    for event in new_events {
+        if !seen.insert(event.id()) {
+            return Err(ConversationStoreError::InvalidAppend(
+                InvalidAppend::DuplicateEventId {
+                    event_id: event.id(),
+                },
+            ));
         }
     }
     Ok(())

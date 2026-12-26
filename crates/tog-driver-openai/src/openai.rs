@@ -11,6 +11,7 @@ use reqwest::StatusCode;
 use schemars::Schema;
 use serde_json::{Map, Value, json};
 
+use tog::conversation::ConversationEvent;
 use tog::conversation::{
     AssistantResponse, ConversationEventId, ConversationEventPayload, FailureCategory,
     InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
@@ -18,7 +19,6 @@ use tog::conversation::{
     ModelSpecificEvent, OperationFailure, ProviderId, ToolRequest, Usage, UserContent,
 };
 use tog::conversation::{ToolAvailability, ToolName};
-use tog::conversation_event_store::ConversationEventRecord;
 use tog::model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
@@ -118,24 +118,29 @@ impl ModelDriver for OpenAiModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = input.events();
+        let events = match input.events() {
+            Ok(events) => events,
+            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
+        };
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
         request_body.insert("input".to_owned(), semantic_input(events));
-        let immediate_tools = input
-            .tools()
-            .map(|tools| {
-                tools
-                    .tools()
-                    .iter()
-                    .filter(|tool| tool.availability() == ToolAvailability::Immediate)
-                    .map(|tool| provider_tool(tool.definition()))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let immediate_tools = match input.tools() {
+            Ok(tools) => tools
+                .map(|tools| {
+                    tools
+                        .tools()
+                        .iter()
+                        .filter(|tool| tool.availability() == ToolAvailability::Immediate)
+                        .map(|tool| provider_tool(tool.definition()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
+        };
         if !immediate_tools.is_empty() {
             request_body.insert("tools".to_owned(), Value::Array(immediate_tools));
         }
@@ -211,12 +216,12 @@ impl ModelDriver for OpenAiModelDriver {
     }
 }
 
-fn semantic_input(events: &[ConversationEventRecord]) -> Value {
+fn semantic_input(events: &[ConversationEvent]) -> Value {
     let provider_call_ids = provider_tool_call_ids(events);
-    let input = events
-        .iter()
-        .filter_map(
-            |conversation_event| match conversation_event.event().payload() {
+    let input =
+        events
+            .iter()
+            .filter_map(|event| match event.payload() {
                 ConversationEventPayload::User(user) => {
                     let text = user
                         .content()
@@ -232,7 +237,7 @@ fn semantic_input(events: &[ConversationEventRecord]) -> Value {
                     Some(json!({ "role": "assistant", "content": response.content() }))
                 }
                 ConversationEventPayload::ToolRequest(request) => Some(
-                    provider_tool_request_input(conversation_event, request, &provider_call_ids),
+                    provider_tool_request_input(event, request, &provider_call_ids),
                 ),
                 ConversationEventPayload::ToolResponse(response) => {
                     Some(provider_tool_response_input(response, &provider_call_ids))
@@ -245,9 +250,8 @@ fn semantic_input(events: &[ConversationEventRecord]) -> Value {
                 | ConversationEventPayload::Automation(_)
                 | ConversationEventPayload::Context(_)
                 | ConversationEventPayload::Tools(_) => None,
-            },
-        )
-        .collect::<Vec<_>>();
+            })
+            .collect::<Vec<_>>();
     Value::Array(input)
 }
 
@@ -268,20 +272,15 @@ fn provider_schema(schema: &Schema) -> Value {
     schema
 }
 
-fn provider_tool_call_ids(
-    events: &[ConversationEventRecord],
-) -> HashMap<ConversationEventId, String> {
+fn provider_tool_call_ids(events: &[ConversationEvent]) -> HashMap<ConversationEventId, String> {
     events
         .iter()
-        .filter_map(
-            |conversation_event| match conversation_event.event().payload() {
-                ConversationEventPayload::ToolRequest(request) => Some((
-                    conversation_event.event().id(),
-                    provider_tool_call_id(request),
-                )),
-                _ => None,
-            },
-        )
+        .filter_map(|event| match event.payload() {
+            ConversationEventPayload::ToolRequest(request) => {
+                Some((event.id(), provider_tool_call_id(request)))
+            }
+            _ => None,
+        })
         .collect()
 }
 
@@ -295,14 +294,14 @@ fn provider_tool_call_id(request: &ToolRequest) -> String {
 }
 
 fn provider_tool_request_input(
-    conversation_event: &ConversationEventRecord,
+    conversation_event: &ConversationEvent,
     request: &ToolRequest,
     provider_call_ids: &HashMap<ConversationEventId, String>,
 ) -> Value {
     let call_id = provider_call_ids
-        .get(&conversation_event.event().id())
+        .get(&conversation_event.id())
         .cloned()
-        .unwrap_or_else(|| conversation_event.event().id().to_string());
+        .unwrap_or_else(|| conversation_event.id().to_string());
     json!({
         "type": "function_call",
         "call_id": call_id,

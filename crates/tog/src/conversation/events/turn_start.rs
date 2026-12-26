@@ -5,11 +5,11 @@ use super::ConversationEventId;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct TurnStart {
     user_id: Option<ConversationEventId>,
-    input_through: u64,
+    input_through: ConversationEventId,
 }
 
 impl TurnStart {
-    pub fn new(user_id: Option<ConversationEventId>, input_through: u64) -> Self {
+    pub fn new(user_id: Option<ConversationEventId>, input_through: ConversationEventId) -> Self {
         Self {
             user_id,
             input_through,
@@ -20,7 +20,7 @@ impl TurnStart {
         self.user_id
     }
 
-    pub fn input_through(&self) -> u64 {
+    pub fn input_through(&self) -> ConversationEventId {
         self.input_through
     }
 

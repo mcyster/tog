@@ -62,8 +62,8 @@ pub(super) fn encode_batch(events: &[ConversationEventRecord]) -> io::Result<Vec
     }
     let commit = ConversationEventBatchCommit {
         event_count: u64::try_from(events.len()).map_err(io::Error::other)?,
-        first_position: first_event.position(),
-        last_position: last_event.position(),
+        first_position: first_event.position,
+        last_position: last_event.position,
         crc: format!("{:08x}", crc32(&event_lines)),
     };
     let mut bytes = Vec::new();
@@ -120,12 +120,12 @@ pub(super) fn crc32(bytes: &[u8]) -> u32 {
 
 pub(super) fn ensure_contiguous_positions(events: &[ConversationEventRecord]) -> io::Result<()> {
     for (expected_position, event) in (0_u64..).zip(events) {
-        if event.position() != expected_position {
+        if event.position != expected_position {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!(
                     "expected conversation event position {expected_position}, found {}",
-                    event.position()
+                    event.position
                 ),
             ));
         }
@@ -206,8 +206,8 @@ fn validate_batch_commit(
     pending_bytes: &[u8],
 ) -> io::Result<()> {
     let event_count = u64::try_from(pending_events.len()).map_err(io::Error::other)?;
-    let first_position = pending_events.first().map(|event| event.position());
-    let last_position = pending_events.last().map(|event| event.position());
+    let first_position = pending_events.first().map(|event| event.position);
+    let last_position = pending_events.last().map(|event| event.position);
     let expected_crc = format!("{:08x}", crc32(pending_bytes));
     if commit.event_count == 0
         || commit.event_count != event_count

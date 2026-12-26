@@ -1,19 +1,19 @@
 use crate::conversation::{
-    Conversation, ConversationEventId, ConversationView, Tools, latest_tools,
+    Conversation, ConversationEvent, ConversationEventId, ConversationView, ConversationViewError,
+    Tools, latest_tools,
 };
-use crate::conversation_event_store::ConversationEventRecord;
 
 pub struct TurnInput<'conversation> {
     conversation: ConversationView<'conversation>,
     model_request_id: ConversationEventId,
-    input_through: u64,
+    input_through: ConversationEventId,
 }
 
 impl<'conversation> TurnInput<'conversation> {
     pub fn new(
         conversation: &'conversation dyn Conversation,
         model_request_id: ConversationEventId,
-        input_through: u64,
+        input_through: ConversationEventId,
     ) -> Self {
         Self {
             conversation: ConversationView::new(conversation),
@@ -22,12 +22,12 @@ impl<'conversation> TurnInput<'conversation> {
         }
     }
 
-    pub fn events(&self) -> &[ConversationEventRecord] {
+    pub fn events(&self) -> Result<&[ConversationEvent], ConversationViewError> {
         self.conversation.events_through(self.input_through)
     }
 
-    pub fn tools(&self) -> Option<&Tools> {
-        latest_tools(self.events())
+    pub fn tools(&self) -> Result<Option<&Tools>, ConversationViewError> {
+        Ok(latest_tools(self.events()?))
     }
 
     pub fn model_request_id(&self) -> ConversationEventId {

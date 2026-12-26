@@ -10,7 +10,7 @@ use crate::conversation::events::ConversationEventId;
 pub struct ModelRequest {
     turn_id: ConversationEventId,
     source: ModelSource,
-    input_through: u64,
+    input_through: ConversationEventId,
     depends_on: Vec<ConversationEventId>,
     retry_of: Option<ConversationEventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -21,7 +21,7 @@ impl ModelRequest {
     pub fn new(
         turn_id: ConversationEventId,
         source: ModelSource,
-        input_through: u64,
+        input_through: ConversationEventId,
         depends_on: Vec<ConversationEventId>,
         retry_of: Option<ConversationEventId>,
         options: Option<ModelData>,
@@ -42,7 +42,7 @@ impl ModelRequest {
         self.turn_id
     }
 
-    pub fn input_through(&self) -> u64 {
+    pub fn input_through(&self) -> ConversationEventId {
         self.input_through
     }
 

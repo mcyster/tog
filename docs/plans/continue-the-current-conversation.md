@@ -61,10 +61,10 @@ selection across invocations.
 3. **Make selection visible and changeable.** Add the commands below.
    Verify the two-terminal example, including a failed switch. Check that
    changing directories affects the next tool call.
-4. **Align inspection and help.** Today, `tog :log` uses the most recently
-   active conversation across sessions. Make it use the current selection
-   and report when none exists. Keep explicit log IDs working. Update CLI
-   help and examples to explain both defaults.
+4. **Align inspection and help.** Today, `tog :log` requires an explicit
+   conversation ID. Make it use the current session selection and report
+   when none exists. Keep explicit log IDs working. Update CLI help and
+   examples to explain both.
 
 | Proposed command | Effect |
 | --- | --- |

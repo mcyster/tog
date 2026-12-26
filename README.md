@@ -87,11 +87,10 @@ help.
 ## Conversation Log
 
 Dump a conversation log to standard output as JSON Lines, one stored record per
-line, including command records and extension events. Without an identifier, the
-most recently active conversation is dumped:
+line, including command records and extension events. Pass the conversation to
+inspect:
 
 ```console
-cargo run -- :log
 cargo run -- :log cnv_019...
 ```
 
@@ -107,7 +106,7 @@ conversation using `--readable`. Each event prints its type and a one-line
 description under the conversation header:
 
 ```console
-cargo run -- :log --readable
+cargo run -- :log --readable cnv_019...
 # conversation cnv_aaaa
 ## user test 123
 ## tool_request shell_execute {"commands":"echo \"test 123\""}

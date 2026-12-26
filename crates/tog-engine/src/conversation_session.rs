@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -6,11 +7,11 @@ use futures_util::StreamExt;
 
 use tog::conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ConversationEventPersistence, ConversationHistory, ConversationId, FailureCategory,
-    ModelContinuation, ModelOutcome, ModelRequest, ModelResponse, OperationFailure, ToolOutcome,
-    ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent, latest_tools,
+    ConversationEventPersistence, ConversationId, FailureCategory, ModelContinuation, ModelOutcome,
+    ModelRequest, ModelResponse, OperationFailure, ToolOutcome, ToolResponse, TurnEnd, TurnOutcome,
+    TurnStart, User, UserContent, latest_tools,
 };
-use tog::conversation_event_store::ConversationEventStore;
+use tog::conversation_store::ConversationStore;
 use tog::model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, TurnInput};
 use tog_context::toolset::{ToolRegistry, Toolset};
 
@@ -23,39 +24,43 @@ pub enum ConversationSessionProgress {
     EventCompleted { event: Box<ConversationEvent> },
 }
 
-pub struct ConversationSession<Store: ConversationEventStore> {
+pub struct ConversationSession<Store: ConversationStore> {
     conversation_id: ConversationId,
-    event_store: Store,
+    conversation_store: Store,
     model_driver: Box<dyn ModelDriver>,
     tool_registry: ToolRegistry,
+    expected_head: Cell<Option<ConversationEventId>>,
 }
 
-impl<Store: ConversationEventStore> ConversationSession<Store> {
+impl<Store: ConversationStore> ConversationSession<Store> {
     pub fn create(
-        event_store: Store,
+        conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
         tool_registry: ToolRegistry,
     ) -> Self {
         Self {
             conversation_id: ConversationId::new(),
-            event_store,
+            conversation_store,
             model_driver,
             tool_registry,
+            expected_head: Cell::new(None),
         }
     }
 
     pub fn open(
         conversation_id: ConversationId,
-        event_store: Store,
+        conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
         tool_registry: ToolRegistry,
     ) -> ConversationSessionResult<Self> {
-        ConversationHistory::from_events(event_store.load(conversation_id)?)?;
+        let conversation = conversation_store.get(conversation_id)?;
+        let expected_head = conversation.events().last().map(|event| event.id());
         Ok(Self {
             conversation_id,
-            event_store,
+            conversation_store,
             model_driver,
             tool_registry,
+            expected_head: Cell::new(expected_head),
         })
     }
 
@@ -68,11 +73,10 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
         content: Vec<UserContent>,
     ) -> ConversationSessionResult<ConversationEventId> {
         let user = User::new(content).map_err(Box::new)?;
-        let records = self.event_store.append(
-            self.conversation_id,
-            vec![self.complete_event(ConversationEventPayload::User(user))],
-        )?;
-        Ok(records[0].event().id())
+        let event = self.complete_event(ConversationEventPayload::User(user));
+        let event_id = event.id();
+        self.append(vec![event])?;
+        Ok(event_id)
     }
 
     pub async fn invoke(
@@ -80,18 +84,14 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
         mut report_progress: impl FnMut(ConversationSessionProgress) -> ConversationSessionResult<()>,
     ) -> ConversationSessionResult<TurnOutcome> {
         let conversation = self.load()?;
-        let trigger_user_id = pending_user_id(&conversation);
-        let input_through = last_position(&conversation);
-        let turn_records = self.event_store.append(
-            self.conversation_id,
-            vec![
-                self.complete_event(ConversationEventPayload::TurnStart(TurnStart::new(
-                    trigger_user_id,
-                    input_through,
-                ))),
-            ],
-        )?;
-        let turn_id = turn_records[0].event().id();
+        let trigger_user_id = pending_user_id(conversation.as_ref());
+        let input_through = self.head()?;
+        let turn_event = self.complete_event(ConversationEventPayload::TurnStart(TurnStart::new(
+            trigger_user_id,
+            input_through,
+        )));
+        let turn_id = turn_event.id();
+        self.append(vec![turn_event])?;
 
         let mut depends_on = Vec::new();
         let mut continuation_rounds = 0_u32;
@@ -104,32 +104,27 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
                 Some(effective) => effective != &desired_tools,
             };
             if should_emit_tools {
-                self.event_store.append(
-                    self.conversation_id,
-                    vec![self.complete_event(ConversationEventPayload::Tools(desired_tools))],
-                )?;
+                self.append(vec![
+                    self.complete_event(ConversationEventPayload::Tools(desired_tools)),
+                ])?;
             }
             let conversation = self.load()?;
-            let input_through = last_position(&conversation);
+            let input_through = self.head()?;
             let source = self.model_driver.source().clone();
-            let request_records = self.event_store.append(
-                self.conversation_id,
-                vec![
-                    self.complete_event(ConversationEventPayload::ModelRequest(
-                        ModelRequest::new(
-                            turn_id,
-                            source.clone(),
-                            input_through,
-                            std::mem::take(&mut depends_on),
-                            None,
-                            None,
-                        )
-                        .map_err(Box::new)?,
-                    )),
-                ],
-            )?;
-            let model_request_id = request_records[0].event().id();
-            let turn_input = TurnInput::new(&conversation, model_request_id, input_through);
+            let request_event = self.complete_event(ConversationEventPayload::ModelRequest(
+                ModelRequest::new(
+                    turn_id,
+                    source.clone(),
+                    input_through,
+                    std::mem::take(&mut depends_on),
+                    None,
+                    None,
+                )
+                .map_err(Box::new)?,
+            ));
+            let model_request_id = request_event.id();
+            self.append(vec![request_event])?;
+            let turn_input = TurnInput::new(conversation.as_ref(), model_request_id, input_through);
             report_progress(ConversationSessionProgress::InvocationStarted {
                 model: source.model().as_str().to_owned(),
             })?;
@@ -166,14 +161,11 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
                         driver_response.usage().cloned(),
                     )
                     .map_err(Box::new)?;
-                    let records = self.event_store.append(
-                        self.conversation_id,
-                        vec![self.complete_event(ConversationEventPayload::ModelResponse(
-                            response.clone(),
-                        ))],
-                    )?;
+                    let response_event = self
+                        .complete_event(ConversationEventPayload::ModelResponse(response.clone()));
+                    self.append(vec![response_event.clone()])?;
                     report_progress(ConversationSessionProgress::EventCompleted {
-                        event: Box::new(records[0].event().clone()),
+                        event: Box::new(response_event),
                     })?;
                     terminal_response = Some(response);
                     continue;
@@ -211,8 +203,7 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
                     .cloned()
                     .collect::<Vec<_>>();
                 if !durable_events.is_empty() {
-                    self.event_store
-                        .append(self.conversation_id, durable_events)?;
+                    self.append(durable_events)?;
                 }
                 for event in events {
                     match event.payload() {
@@ -250,14 +241,11 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
                         None,
                     )
                     .map_err(Box::new)?;
-                    let records = self.event_store.append(
-                        self.conversation_id,
-                        vec![self.complete_event(ConversationEventPayload::ModelResponse(
-                            response.clone(),
-                        ))],
-                    )?;
+                    let response_event = self
+                        .complete_event(ConversationEventPayload::ModelResponse(response.clone()));
+                    self.append(vec![response_event.clone()])?;
                     report_progress(ConversationSessionProgress::EventCompleted {
-                        event: Box::new(records[0].event().clone()),
+                        event: Box::new(response_event),
                     })?;
                     response
                 }
@@ -277,17 +265,14 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
                     )
                     .map_err(Box::new)?;
                     for (tool_request_id, _) in &tool_requests {
-                        self.event_store.append(
-                            self.conversation_id,
-                            vec![self.complete_event(ConversationEventPayload::ToolResponse(
-                                ToolResponse::new(
-                                    *tool_request_id,
-                                    ToolOutcome::Failed {
-                                        failure: tool_failure.clone(),
-                                    },
-                                ),
-                            ))],
-                        )?;
+                        self.append(vec![self.complete_event(
+                            ConversationEventPayload::ToolResponse(ToolResponse::new(
+                                *tool_request_id,
+                                ToolOutcome::Failed {
+                                    failure: tool_failure.clone(),
+                                },
+                            )),
+                        )])?;
                     }
                 }
                 let outcome = match terminal_response.outcome() {
@@ -302,12 +287,12 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
 
             for (tool_request_id, request) in &tool_requests {
                 let outcome = self.tool_registry.execute(request).await;
-                self.event_store.append(
-                    self.conversation_id,
-                    vec![self.complete_event(ConversationEventPayload::ToolResponse(
-                        ToolResponse::new(*tool_request_id, outcome),
-                    ))],
-                )?;
+                self.append(vec![self.complete_event(
+                    ConversationEventPayload::ToolResponse(ToolResponse::new(
+                        *tool_request_id,
+                        outcome,
+                    )),
+                )])?;
             }
             depends_on = tool_requests.iter().map(|(id, _)| *id).collect();
             continuation_rounds += 1;
@@ -331,10 +316,24 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
         }
     }
 
-    fn load(&self) -> ConversationSessionResult<ConversationHistory> {
-        Ok(ConversationHistory::from_events(
-            self.event_store.load(self.conversation_id)?,
-        )?)
+    fn load(&self) -> ConversationSessionResult<Box<dyn Conversation>> {
+        Ok(self.conversation_store.get(self.conversation_id)?)
+    }
+
+    fn head(&self) -> ConversationSessionResult<ConversationEventId> {
+        self.expected_head.get().ok_or_else(|| -> Box<dyn Error> {
+            Box::new(ConversationSessionError::NoCommittedEvents)
+        })
+    }
+
+    fn append(&self, events: Vec<ConversationEvent>) -> ConversationSessionResult<()> {
+        let after = self.expected_head.get();
+        self.conversation_store
+            .append(self.conversation_id, after, events.clone())?;
+        if let Some(last) = events.last() {
+            self.expected_head.set(Some(last.id()));
+        }
+        Ok(())
     }
 
     fn complete_event(&self, content: ConversationEventPayload) -> ConversationEvent {
@@ -346,12 +345,9 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
         turn_id: ConversationEventId,
         outcome: TurnOutcome,
     ) -> ConversationSessionResult<()> {
-        self.event_store.append(
-            self.conversation_id,
-            vec![self.complete_event(ConversationEventPayload::TurnEnd(
-                TurnEnd::new(turn_id, outcome).map_err(Box::new)?,
-            ))],
-        )?;
+        self.append(vec![self.complete_event(
+            ConversationEventPayload::TurnEnd(TurnEnd::new(turn_id, outcome).map_err(Box::new)?),
+        )])?;
         Ok(())
     }
 
@@ -373,10 +369,10 @@ impl<Store: ConversationEventStore> ConversationSession<Store> {
     }
 }
 
-fn pending_user_id(conversation: &ConversationHistory) -> Option<ConversationEventId> {
+fn pending_user_id(conversation: &dyn Conversation) -> Option<ConversationEventId> {
     let mut referenced_user_ids = HashSet::new();
     for event in conversation.events() {
-        if let ConversationEventPayload::TurnStart(turn_start) = event.event().payload()
+        if let ConversationEventPayload::TurnStart(turn_start) = event.payload()
             && let Some(user_id) = turn_start.user_id()
         {
             referenced_user_ids.insert(user_id);
@@ -385,27 +381,18 @@ fn pending_user_id(conversation: &ConversationHistory) -> Option<ConversationEve
     conversation
         .events()
         .iter()
-        .find_map(|event| match event.event().payload() {
-            ConversationEventPayload::User(_)
-                if !referenced_user_ids.contains(&event.event().id()) =>
-            {
-                Some(event.event().id())
+        .find_map(|event| match event.payload() {
+            ConversationEventPayload::User(_) if !referenced_user_ids.contains(&event.id()) => {
+                Some(event.id())
             }
             _ => None,
         })
 }
 
-fn last_position(conversation: &ConversationHistory) -> u64 {
-    conversation
-        .events()
-        .last()
-        .map(|event| event.position())
-        .expect("a loaded conversation contains at least one event")
-}
-
 #[derive(Debug, Eq, PartialEq)]
 pub enum ConversationSessionError {
     ContinuationLimitReached { limit: u32 },
+    NoCommittedEvents,
 }
 
 impl Display for ConversationSessionError {
@@ -415,6 +402,9 @@ impl Display for ConversationSessionError {
                 formatter,
                 "the continuation limit of {limit} rounds was reached"
             ),
+            Self::NoCommittedEvents => {
+                write!(formatter, "the conversation has no committed events")
+            }
         }
     }
 }

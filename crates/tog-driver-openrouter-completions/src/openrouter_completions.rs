@@ -10,6 +10,7 @@ use reqwest::StatusCode;
 use schemars::Schema;
 use serde_json::{Map, Value, json};
 
+use tog::conversation::ConversationEvent;
 use tog::conversation::{
     AssistantResponse, ConversationEventId, ConversationEventPayload, FailureCategory,
     InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
@@ -17,7 +18,6 @@ use tog::conversation::{
     ModelSpecificEvent, OperationFailure, ProviderId, ToolRequest, Usage, UserContent,
 };
 use tog::conversation::{ToolAvailability, ToolName};
-use tog::conversation_event_store::ConversationEventRecord;
 use tog::model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
@@ -122,24 +122,29 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = input.events();
+        let events = match input.events() {
+            Ok(events) => events,
+            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
+        };
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
         request_body.insert("messages".to_owned(), chat_messages(events));
-        let immediate_tools = input
-            .tools()
-            .map(|tools| {
-                tools
-                    .tools()
-                    .iter()
-                    .filter(|tool| tool.availability() == ToolAvailability::Immediate)
-                    .map(|tool| provider_tool(tool.definition()))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let immediate_tools = match input.tools() {
+            Ok(tools) => tools
+                .map(|tools| {
+                    tools
+                        .tools()
+                        .iter()
+                        .filter(|tool| tool.availability() == ToolAvailability::Immediate)
+                        .map(|tool| provider_tool(tool.definition()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
+        };
         if !immediate_tools.is_empty() {
             request_body.insert("tools".to_owned(), Value::Array(immediate_tools));
         }
@@ -213,12 +218,11 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
     }
 }
 
-fn chat_messages(events: &[ConversationEventRecord]) -> Value {
+fn chat_messages(events: &[ConversationEvent]) -> Value {
     let provider_call_ids = provider_tool_call_ids(events);
     let mut messages = Vec::<Value>::new();
     let mut open_assistant: Option<(usize, ConversationEventId)> = None;
-    for record in events {
-        let event = record.event();
+    for event in events {
         let content = match event.payload() {
             ConversationEventPayload::User(user) => {
                 let text = user
@@ -323,14 +327,12 @@ fn provider_schema(schema: &Schema) -> Value {
     schema
 }
 
-fn provider_tool_call_ids(
-    events: &[ConversationEventRecord],
-) -> HashMap<ConversationEventId, String> {
+fn provider_tool_call_ids(events: &[ConversationEvent]) -> HashMap<ConversationEventId, String> {
     events
         .iter()
-        .filter_map(|record| match record.event().payload() {
+        .filter_map(|event| match event.payload() {
             ConversationEventPayload::ToolRequest(request) => {
-                provider_tool_call_id(request).map(|call_id| (record.event().id(), call_id))
+                provider_tool_call_id(request).map(|call_id| (event.id(), call_id))
             }
             _ => None,
         })
