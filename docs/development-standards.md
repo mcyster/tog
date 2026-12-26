@@ -168,11 +168,6 @@ Reveal detail in this order:
 3. Implementation of the contract.
 4. Supporting types, algorithms, protocol details, and other mechanics.
 
-Make implemented traits and the location of their implementations easy to find.
-A concrete service's stored fields alone do not describe its contract. Keep
-internal state and helper declarations out of the way of the reading path where
-the module structure permits it. Do not obscure meaningful data contracts.
-
 Define each component through the responsibility it owns and the operations it
 provides. A reader should understand its purpose, valid use, ownership, lifetime,
 and failure behavior from the contract without studying the implementation.
@@ -188,8 +183,30 @@ and failure behavior from the contract without studying the implementation.
 - Expose shared ownership, such as `Arc`, only when sharing ownership is part of
   the caller's contract. Its presence alone is not a design defect.
 
-Review each boundary by asking: can a caller use this component correctly from
-its contract alone, or must they understand how it works internally?
+### Put the trait first
+
+When a trait defines a component's behavior, design and review the trait
+alongside a caller before choosing how to implement it. This applies even
+when the trait has only one implementation.
+
+- Lead the contract module with the trait and the types its signatures use.
+  Keep the operations easy to scan. Include a default method body only when
+  it expresses behavior that belongs to the contract.
+- Check that callers can do their work through the trait. If they need a
+  specific implementation after construction, identify which responsibility
+  requires it before expanding the trait.
+- At the concrete type's declaration, make its role clear. If the name leaves
+  doubt, name the trait in a short doc comment with a Rustdoc link.
+- In the implementation module, lead with `impl Trait for Type`. Put private
+  helpers and low-level operations after it. Keep implementation dependencies
+  out of the trait unless callers need to understand them.
+
+Review the change from both directions. Starting at a caller, can you explain
+what the operation guarantees and how it can fail without opening a concrete
+implementation? Starting at the concrete type, can you find the contract it
+fulfills before reading how it stores or processes data?
+
+### Keep the contract visible in the module layout
 
 Present a concept's contract in its module entry point: trait signatures and the
 important struct, enum, identifier, and error declarations. Keep implementation
