@@ -35,7 +35,7 @@ Follow the ordered priorities and tradeoff guidance in
 
 ## Top-down Design: Responsibilities Before Mechanics
 
-- Organize the reading path from crate interface to component contract, then implementation and supporting mechanics. Make the implemented traits and their implementations easy to find.
+- Organize the reading path from crate interface to component contract, then implementation and supporting mechanics. For a component defined by a trait, [put the trait first](docs/development-standards.md#put-the-trait-first). Review it alongside a caller. Make the trait apparent at the concrete type and lead the implementation module with `impl Trait for Type` before private helpers.
 - Apply the responsibility and encapsulation rules in `docs/development-standards.md` to internal components as well as external APIs.
 - Before proposing where code belongs, define each affected concept in one sentence without naming a caller or module. Explain what makes it distinct and how it relates to the others.
 - When introducing or changing the conceptual model, present the design in the plan or working proposal and get agreement before implementation. Reuse an agreed model without another approval step.
