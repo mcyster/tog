@@ -5,7 +5,9 @@ for a particular call. Listing a tool never grants permission to execute it.
 The surface that receives the request owns that decision at runtime.
 
 We agreed on the responsibilities below. The current implementation still
-uses a public `ToolRegistry`. The Rust interfaces and migration are proposed.
+uses a public `ToolRegistry`. Switch all callers to the new contracts in one change.
+Do not migrate stored conversations or add compatibility code for old tool
+APIs or event formats. The Rust signatures below are proposed.
 
 ## Responsibilities
 
@@ -56,7 +58,7 @@ same set. Discovering again during lookup could select a different account
 under the same tool name. Each request still needs a fresh authorization
 decision.
 
-Preserve the existing [conversation contract](../architecture/conversation.md).
+Follow the [conversation event rules](../architecture/conversation.md).
 Record a `Tools` event when the portable declaration changes. Omit an initial
 empty declaration and record an empty one when the last tool disappears.
 A new invocation can use new implementations even if the definitions are
@@ -100,10 +102,10 @@ let result = tool.execute(arguments).await;
 
 ## First implementation
 
-1. Evolve `ExecutableTool` into the runtime `Tool` contract. Keep the existing
-   serializable `conversation::ToolDefinition` and `conversation::Tool` as
-   portable values. Convert at the conversation boundary. Keep executable
-   objects, credentials, and authorization state out of recorded definitions.
+1. Replace `ExecutableTool` with `Tool` extending `ToolDefinition`. Use the
+   new definition contract throughout. Record only the portable data needed
+   to reconstruct what the model saw. Keep executable objects, credentials,
+   and authorization state out of the conversation.
 2. Replace `ShellTools::register` with a provider that keeps one shell service
    across discoveries. A later call must be able to wait for a process or
    read output from an earlier call.
