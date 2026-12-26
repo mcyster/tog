@@ -20,6 +20,12 @@ conversation and append events without knowing how the store numbers them:
 a conversation exposes its ID and its events in commit order, and a caller can
 rely on the order without knowing any position number.
 
+Conversation discovery is intentionally out of scope for this step. The store
+does not list or order conversations, and `:log` requires an explicit
+conversation ID. Once sessions exist, `:log` will default to the current
+conversation of the participant's session. Discovery, listing, and ordering
+are deferred until we address those requirements explicitly.
+
 Test the contract against two cases.
 
 - **Competing writers.** Each append names the last event the caller
@@ -41,8 +47,8 @@ a stale history. `input_through` records what the model could see.
 Trace one example from [PR #56](https://github.com/mcyster/tog/pull/56).
 Listing conversations requires finding stored conversations. Choosing the
 first user message to help someone recognize a conversation is a separate
-decision. A new store should be able to support that listing without knowing
-which message makes a good label.
+decision. We are not building listing or summary abstractions yet; discovery
+and ordering belong to a later step, not to this store contract.
 
 Make the trait easy to find from the crate interface. When reading an
 implementation, make it clear which contract it fulfills before introducing

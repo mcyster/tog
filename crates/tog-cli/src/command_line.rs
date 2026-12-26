@@ -12,7 +12,6 @@ use tog::asset_store::{AssetMetadata, AssetStore, MimeType};
 use tog::conversation::{
     ConversationEvent, ConversationEventPayload, ConversationId, ModelId, TurnOutcome, UserContent,
 };
-use tog::conversation_store::ConversationStore;
 use tog::model_driver::ModelDriver;
 use tog_context::environment::Environment;
 use tog_context::toolset::ToolRegistry;
@@ -122,12 +121,7 @@ impl CommandLine {
             Command::Log(arguments) => {
                 let event_store =
                     FileConversationStore::new(environment.data_directory().to_path_buf())?;
-                let conversation_id = match arguments.conversation_id {
-                    Some(conversation_id) => conversation_id,
-                    None => event_store.latest_id()?.ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::NotFound, "no conversations found")
-                    })?,
-                };
+                let conversation_id = arguments.conversation_id;
                 let events = event_store.read_log(conversation_id)?;
                 let standard_output = io::stdout();
                 let mut standard_output = standard_output.lock();
@@ -269,7 +263,7 @@ enum Command {
     #[command(
         name = ":log",
         about = "Dump a conversation log as JSON Lines or a readable summary",
-        override_usage = "tog :log [OPTIONS] [CONVERSATION_ID]"
+        override_usage = "tog :log [OPTIONS] <CONVERSATION_ID>"
     )]
     Log(LogArguments),
 
@@ -319,9 +313,9 @@ struct AssetListArguments {}
 
 #[derive(Debug, Args)]
 struct LogArguments {
-    /// Conversation to dump; defaults to the most recently active conversation.
+    /// Conversation to dump.
     #[arg(value_name = "CONVERSATION_ID")]
-    conversation_id: Option<ConversationId>,
+    conversation_id: ConversationId,
 
     /// Print a concise summary of each event instead of JSON Lines.
     #[arg(long)]

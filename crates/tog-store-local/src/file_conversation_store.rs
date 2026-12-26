@@ -1,4 +1,3 @@
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -94,27 +93,6 @@ impl ConversationStore for FileConversationStore {
         commit_batch(&conversation_directory, existing_log, &batch)?;
         Ok(())
     }
-
-    fn latest_id(&self) -> Result<Option<ConversationId>, ConversationStoreError> {
-        let conversations_directory = self.root_directory.join(CONVERSATIONS_DIRECTORY_NAME);
-        let mut latest_event: Option<ConversationEventRecord> = None;
-        for directory_entry in fs::read_dir(&conversations_directory)? {
-            let directory_entry = directory_entry?;
-            if !directory_entry.file_type()?.is_dir() {
-                continue;
-            }
-            let Some(last_event) = read_last_event(&directory_entry.path())? else {
-                continue;
-            };
-            if latest_event
-                .as_ref()
-                .is_none_or(|current| last_event.event.timestamp() > current.event.timestamp())
-            {
-                latest_event = Some(last_event);
-            }
-        }
-        Ok(latest_event.map(|event| event.event.conversation_id()))
-    }
 }
 
 fn commit_batch(
@@ -127,10 +105,6 @@ fn commit_batch(
         Some(log) => log::append(conversation_directory, log.committed_length, &batch_bytes),
         None => log::create(conversation_directory, &batch_bytes),
     }
-}
-
-fn read_last_event(conversation_directory: &Path) -> io::Result<Option<ConversationEventRecord>> {
-    Ok(log::read(conversation_directory)?.and_then(|log| log.events.into_iter().last()))
 }
 
 fn validate_existing_events(

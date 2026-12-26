@@ -437,13 +437,6 @@ fn logged_events(standard_output: &[u8]) -> Vec<Value> {
         .collect()
 }
 
-fn logged_conversation_id(event: &Value) -> String {
-    event["conversation_id"]
-        .as_str()
-        .expect("each logged event should carry its conversation identifier")
-        .to_owned()
-}
-
 #[test]
 fn turn_persists_events_and_prints_semantic_output() {
     let server = MockOpenAiServer::start(vec![MockResponse::Success {
@@ -1462,7 +1455,7 @@ fn log_dumps_the_conversation_log_as_json_lines() {
 
     let log_output = tog_command()
         .env("TOG_DATA_DIR", &data_directory)
-        .arg(":log")
+        .args([":log", &conversation_id])
         .output()
         .expect("the log command should run");
 
@@ -1478,7 +1471,7 @@ fn log_dumps_the_conversation_log_as_json_lines() {
 }
 
 #[test]
-fn log_defaults_to_the_most_recent_conversation_and_accepts_an_identifier() {
+fn log_accepts_an_explicit_conversation_identifier() {
     let server = MockOpenAiServer::start(vec![
         MockResponse::Success {
             response_id: "resp_first",
@@ -1495,25 +1488,10 @@ fn log_defaults_to_the_most_recent_conversation_and_accepts_an_identifier() {
         .output()
         .expect("the first turn should run");
     let first_conversation_id = reported_conversation_id(&first_output.stderr);
-    let second_output = configured_command(&server, &data_directory)
+    configured_command(&server, &data_directory)
         .args(["Second question"])
         .output()
         .expect("the second turn should run");
-    let second_conversation_id = reported_conversation_id(&second_output.stderr);
-
-    let default_log = tog_command()
-        .env("TOG_DATA_DIR", &data_directory)
-        .arg(":log")
-        .output()
-        .expect("the log command should run");
-    assert!(default_log.status.success());
-    let default_events = logged_events(&default_log.stdout);
-    assert!(!default_events.is_empty());
-    assert!(
-        default_events
-            .iter()
-            .all(|event| { logged_conversation_id(event) == second_conversation_id })
-    );
 
     let explicit_log = tog_command()
         .env("TOG_DATA_DIR", &data_directory)
@@ -1568,7 +1546,7 @@ fn log_readable_mode_prints_concise_event_summaries() {
 }
 
 #[test]
-fn log_without_conversations_reports_a_failure() {
+fn log_requires_an_explicit_conversation_identifier() {
     let data_directory = temporary_data_directory();
 
     let command_output = tog_command()
@@ -1580,7 +1558,7 @@ fn log_without_conversations_reports_a_failure() {
     assert!(!command_output.status.success());
     let standard_error =
         String::from_utf8(command_output.stderr).expect("standard error should be UTF-8");
-    assert!(standard_error.contains("no conversations found"));
+    assert!(standard_error.contains("CONVERSATION_ID"));
 }
 
 fn temporary_source_file(file_name: &str, bytes: &[u8]) -> PathBuf {

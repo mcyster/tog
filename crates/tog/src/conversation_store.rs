@@ -13,8 +13,6 @@ pub trait ConversationStore {
         after: Option<ConversationEventId>,
         events: Vec<ConversationEvent>,
     ) -> Result<(), ConversationStoreError>;
-
-    fn latest_id(&self) -> Result<Option<ConversationId>, ConversationStoreError>;
 }
 
 #[derive(Debug)]
