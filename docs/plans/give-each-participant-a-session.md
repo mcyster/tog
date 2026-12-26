@@ -9,9 +9,31 @@ decide how much of the next one we need.
 
 ## 1. Review the contracts, trait first
 
-Start with `ConversationEventStore`. Read the trait and a caller together.
-Can a reader tell what the store promises and what the caller must decide
-without opening the file implementation?
+Start with today's `ConversationEventStore`. Try a `ConversationStore`
+whose callers can read a conversation and append events without knowing
+how the store numbers them.
+
+A conversation exposes its ID and its events in commit order. The store
+keeps positions and schema versions private. A caller can rely on the
+order of the events without knowing the number assigned to any of them.
+
+Test the contract against two cases.
+
+- **Competing writers.** Each append names the last event the caller
+  observed. No ID means the caller expects an empty history. Check the
+  head and commit the batch atomically. If two workers append after the
+  same event, one receives the updated conversation and the other gets
+  a conflict. The losing worker must reconsider its work against the new
+  history.
+- **Replaying a model request.** Use an event ID for `input_through` on
+  both `TurnStart` and `ModelRequest`. If a request saw events through a
+  tool declaration, stop there even after more events arrive. Bound the
+  history before a driver filters it, since the driver might omit the
+  declaration itself. Reject an unknown boundary. When reading older logs,
+  resolve numeric boundaries to IDs inside the store.
+
+The two IDs answer different questions. `after` protects a write against
+a stale history. `input_through` records what the model could see.
 
 Trace one example from [PR #56](https://github.com/mcyster/tog/pull/56).
 Listing conversations requires finding stored conversations. Choosing the
