@@ -84,6 +84,40 @@ fn tool_definitions_reject_a_blank_description() {
 }
 
 #[test]
+fn tool_definitions_reject_a_missing_name() {
+    let error = serde_json::from_value::<ToolDefinition>(serde_json::json!({
+        "inputSchema": { "type": "object" }
+    }))
+    .expect_err("a tool definition without a name should be rejected");
+    assert!(
+        error.to_string().contains("name"),
+        "the rejection must identify the required name attribute, was: {error}"
+    );
+}
+
+#[test]
+fn tool_definitions_reject_a_blank_name() {
+    let error = serde_json::from_value::<ToolDefinition>(serde_json::json!({
+        "name": "  ",
+        "inputSchema": { "type": "object" }
+    }))
+    .expect_err("a tool definition with a blank name should be rejected");
+    assert!(
+        error.to_string().contains("tool name must not be empty"),
+        "the rejection must identify the blank name, was: {error}"
+    );
+}
+
+#[test]
+fn tool_definitions_reject_a_malformed_name() {
+    serde_json::from_value::<ToolDefinition>(serde_json::json!({
+        "name": 42,
+        "inputSchema": { "type": "object" }
+    }))
+    .expect_err("a tool definition with a non-string name should be rejected");
+}
+
+#[test]
 fn a_minimal_mcp_tool_definition_deserializes() {
     let fixture = mcp_minimal_tool_fixture();
     let definition: ToolDefinition =

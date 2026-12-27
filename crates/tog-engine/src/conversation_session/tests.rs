@@ -238,7 +238,7 @@ impl ModelDriver for ScriptedDriver {
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let available_tools = input
             .tools()
-            .unwrap_or_default()
+            .expect("the model input boundary should be valid")
             .map(|toolset_definition| {
                 toolset_definition
                     .tools()

@@ -504,7 +504,11 @@ fn turn_persists_events_and_prints_semantic_output() {
         .as_array()
         .expect("the tools event should list tools")
         .iter()
-        .map(|definition| definition["name"].as_str().unwrap_or_default())
+        .map(|definition| {
+            definition["name"]
+                .as_str()
+                .expect("the tools event must record a tool name")
+        })
         .collect::<Vec<_>>();
     assert_eq!(
         declared_names,
@@ -1271,7 +1275,11 @@ fn openrouter_responses_tool_round_replays_reasoning_and_outputs_into_the_next_r
     assert_eq!(
         continuation_input
             .iter()
-            .map(|item| item["type"].as_str().unwrap_or_default())
+            .map(|item| {
+                item["type"]
+                    .as_str()
+                    .expect("the provider input item must carry a type")
+            })
             .collect::<Vec<_>>(),
         [
             "message",
@@ -1304,7 +1312,11 @@ fn openrouter_responses_tool_round_replays_reasoning_and_outputs_into_the_next_r
     assert_eq!(
         restarted_input
             .iter()
-            .map(|item| item["type"].as_str().unwrap_or_default())
+            .map(|item| {
+                item["type"]
+                    .as_str()
+                    .expect("the provider input item must carry a type")
+            })
             .collect::<Vec<_>>(),
         [
             "message",
