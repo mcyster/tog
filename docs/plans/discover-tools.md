@@ -58,11 +58,21 @@ same set. Discovering again during lookup could select a different account
 under the same tool name. Each request still needs a fresh authorization
 decision.
 
-Follow the [conversation event rules](../architecture/conversation.md).
-Record a `Tools` event when the portable declaration changes. Omit an initial
+## Record toolset changes
+
+Each tool declares an opaque version, such as a constant incremented when
+its behavior changes or the Git commit SHA of its configuration. A toolset
+derives its version by hashing the complete definitions, including versions
+and required scopes, in a canonical format sorted by tool name. Provider
+order and grouping have no effect.
+
+Before each model invocation, the worker compares the selected toolset
+version with the latest `Tools` event. On change, it appends a `Tools` event
+with the toolset version and all versioned definitions. Omit an initial
 empty declaration and record an empty one when the last tool disappears.
-A new invocation can use new implementations even if the definitions are
-unchanged. Replay reads recorded events without discovery or execution.
+
+Keep versions in conversation history for debugging. Model drivers omit
+them from model input by default. Replay requires no discovery or execution.
 
 ## Proposed interfaces
 
@@ -71,6 +81,7 @@ This Rust sketch omits async and ownership details.
 ```rust
 trait ToolDefinition {
     fn name(&self) -> &ToolName;
+    fn version(&self) -> &ToolVersion;
     fn description(&self) -> &str;
     fn parameters(&self) -> &Schema;
     fn result(&self) -> &Schema;
@@ -82,6 +93,7 @@ trait Tool: ToolDefinition {
 }
 
 impl Toolset {
+    pub fn version(&self) -> &ToolsetVersion { ... }
     pub fn tools(&self) -> impl Iterator<Item = &dyn Tool> { ... }
     pub fn get(&self, name: &ToolName) -> Option<&dyn Tool> { ... }
 }
@@ -103,8 +115,8 @@ let result = tool.execute(arguments).await;
 ## First implementation
 
 1. Replace `ExecutableTool` with `Tool` extending `ToolDefinition`. Use the
-   new definition contract throughout. Record only the portable data needed
-   to reconstruct what the model saw. Keep executable objects, credentials,
+   new definition contract throughout. Record the versioned definitions and
+   toolset version. Keep executable objects, credentials,
    and authorization state out of the conversation.
 2. Replace `ShellTools::register` with a provider that keeps one shell service
    across discoveries. A later call must be able to wait for a process or
@@ -126,7 +138,9 @@ contract. This change does not require an MCP server or a new policy engine.
 - List a tool, allow one call, then revoke access. Verify that the next call
   cannot execute through the same toolset. Repeat with arguments that require
   approval and verify that the tool sees no call while approval is pending.
-- Change a binding between invocations without changing its definition.
+- Change only a tool version, then only its required scopes. Check that each
+  change produces one new `Tools` event. Regrouping providers produces none.
+- Change a binding between invocations without changing its versioned definition.
   Verify that each invocation uses its own binding without a redundant event.
   Remove the last tool and check the empty declaration.
 - Start a shell process, discover again, and read its output. Verify that
