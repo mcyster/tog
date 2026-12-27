@@ -14,7 +14,7 @@ use tog::conversation::{
 };
 use tog::conversation_store::{ConversationStore, ConversationStoreError, InvalidAppend};
 use tog::tool::{ToolDefinition, ToolName};
-use tog::toolset::{ToolsetDefinition, ToolsetVersion};
+use tog::toolset::ToolsetDefinition;
 
 fn temporary_store() -> FileConversationStore {
     let directory = std::env::temp_dir().join(format!("tog-test-{}", uuid::Uuid::now_v7()));
@@ -499,11 +499,10 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
     let tool_request_event = tool_request_event(model_request_id, r#"{ "command": "pwd" }"#);
     let tools = ConversationEvent::new(
         conversation_id,
-        ConversationEventPayload::Tools(ToolsetDefinition::new(
-            ToolsetVersion::try_new("toolset_test".to_owned())
-                .expect("the version should be valid"),
-            vec![tool_definition.clone()],
-        )),
+        ConversationEventPayload::Tools(
+            ToolsetDefinition::try_new(vec![tool_definition.clone()])
+                .expect("the toolset definition should be valid"),
+        ),
     );
     let tool_request_event = ConversationEvent::new(conversation_id, tool_request_event);
     let tool_request_id = tool_request_event.id();

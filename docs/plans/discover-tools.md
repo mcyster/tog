@@ -13,16 +13,17 @@ holds the versioned `Toolset`, the portable `ToolsetDefinition`, and
 construction and composition. Stored conversations are not migrated and no
 compatibility code exists for the old tool APIs or event formats.
 
-Two refinements were agreed after this plan was merged: the toolset version
-derives deterministically from the complete tool definitions, and the
-serialized `ToolDefinition` intentionally conforms to the MCP `Tool` schema,
-making the definition the canonical exchange shape with MCP while model
-drivers retain translation responsibility. Individual tools carry no version,
-and no version attribute exists on `ToolDefinition`. This change adds no
-authorization framework and no MCP server, client, or transport; both remain
-design constraints preserved by the contract. See
-[Future direction](#future-direction) for how discovery and refresh, and
-implementation versioning, may later become explicit operations.
+Two refinements were agreed after this plan was merged and are implemented:
+the toolset version derives deterministically from the complete tool
+definitions, with `ToolsetDefinition` owning the validity and version of a
+collection of definitions; and the serialized `ToolDefinition` intentionally
+conforms to the MCP `Tool` schema, making the definition the canonical
+exchange shape with MCP while model drivers retain translation responsibility.
+Individual tools carry no version, and no version attribute exists on
+`ToolDefinition`. This change adds no authorization framework and no MCP
+server, client, or transport; both remain design constraints preserved by the
+contract. See [Future direction](#future-direction) for how discovery and
+refresh, and implementation versioning, may later become explicit operations.
 
 ## Responsibilities
 
@@ -32,22 +33,24 @@ implementation versioning, may later become explicit operations.
 - **Tool** exposes its `ToolDefinition` and the ability to execute the
   operation. A tool is meaningful on its own: it can be defined, implemented,
   invoked, and tested without belonging to a toolset.
-- **Toolset** is an immutable, versioned collection of tools with unique
-  names. It exposes its `ToolsetDefinition` (version plus tool definitions)
-  and supports iteration and lookup. The caller executes the selected tool.
-- **ToolsetDefinition** is the portable description of a toolset: its version
-  and tool definitions, both immutable and JSON serializable.
+- **Toolset** is an immutable collection of tools with unique names. It owns
+  executable tools and their lookup and exposes its `ToolsetDefinition`. The
+  caller executes the selected tool.
+- **ToolsetDefinition** owns the validity and version of a collection of tool
+  definitions. It is independently constructible from portable definitions
+  without executable tools, enforces unique names, and is immutable and JSON
+  serializable.
 
 Concrete implementations construct their toolsets. A toolset is built from
 individual tools with `Toolset::try_new` and from other toolsets with
-`Toolset::try_combine`, so composition is a natural part of construction.
-`ToolDefinition` owns the validity of an individual definition: construction
-and deserialization enforce its invariants, so a `Toolset` can trust one.
-`Toolset` owns the collection-level invariants, such as unique tool names, and
-derives its version deterministically from its complete definitions. A
-concrete tool may itself hold a reference to a toolset — for example, discovery
-tools that operate against another toolset — without special support in the
-`Tool` or `Toolset` contracts.
+`Toolset::try_combine`, so composition is a natural part of construction;
+`Toolset` delegates construction of its portable definition to
+`ToolsetDefinition::try_new`. `ToolDefinition` owns the validity of an
+individual definition: construction and deserialization enforce its
+invariants, so a `ToolsetDefinition` can trust one. A concrete tool may itself
+hold a reference to a toolset — for example, discovery tools that operate
+against another toolset — without special support in the `Tool` or `Toolset`
+contracts.
 
 ## Runtime authorization
 
@@ -88,10 +91,13 @@ same tool name. Each request still needs a fresh authorization decision.
 ## Record toolset changes
 
 Individual tools carry no version, and `ToolDefinition` owns the invariants
-that make a definition valid. A toolset derives its version deterministically
-from its complete tool definitions, hashed in a canonical format sorted by
-tool name. Construction order and composition grouping have no effect on the
-version.
+that make a definition valid. `ToolsetDefinition` owns the validity and
+version of a collection of definitions: it enforces unique tool names and
+derives its version deterministically from the complete tool definitions,
+hashed in a canonical format sorted by tool name. Construction order and
+composition grouping have no effect on the version. Deserialization applies
+the same invariants and rejects a recorded version that disagrees with the
+derived one.
 
 Before each model invocation, the session compares the retained toolset's
 version with the latest `Tools` event. On change, it appends a `Tools` event
@@ -126,6 +132,12 @@ pub struct ToolsetVersion(String);
 pub struct ToolsetDefinition {
     version: ToolsetVersion,
     tools: Vec<ToolDefinition>,
+}
+
+impl ToolsetDefinition {
+    pub fn try_new(tools: Vec<ToolDefinition>) -> Result<Self, InvalidToolset>;
+    pub fn version(&self) -> &ToolsetVersion;
+    pub fn tools(&self) -> &[ToolDefinition];
 }
 
 impl Toolset {
@@ -167,10 +179,9 @@ Implemented in one change:
 2. Removed `ToolProvider` and `CompositeToolProvider`. Toolsets are constructed
    from individual tools and from other toolsets; concrete implementations
    construct their own toolsets (`ShellToolset` builds the shell tools sharing
-   one shell service). Duplicate-name detection and deterministic version
-   derivation from the complete definitions are preserved. `ToolDefinition`
-   owns its own validity, enforced at construction and deserialization, so the
-   toolset trusts its tools' definitions.
+   one shell service). `ToolDefinition` owns its own validity, enforced at
+   construction and deserialization, and `ToolsetDefinition` owns the
+   collection's validity and version, so the toolset trusts its definitions.
 3. The conversation records the portable `ToolsetDefinition`; the session is
    supplied with the corresponding executable `Toolset` and retains it across
    model invocations. Automatic discovery before each invocation is removed.
@@ -178,14 +189,24 @@ Implemented in one change:
    model drivers read the portable definition through the conversation, and
    conversation, engine, and CLI tests reflect the new modules and lifecycle.
 
+The follow-up on version ownership is implemented: `ToolsetDefinition::try_new`
+moves version derivation and duplicate-name checks from `Toolset`, so a caller
+with only the definitions can construct a valid toolset description without
+executable tools or a caller-supplied version, and `Toolset` delegates to that
+same constructor. Deserialization rejects duplicate names and a recorded
+version that disagrees with the definitions. A version supplied to a
+`ToolsetDefinition` by a caller is not possible: no such constructor exists.
+
 The shell toolset and composition tests exercise the contract. No MCP server
 and no new policy engine were required.
 
 ## Verification
 
-- Construct toolsets from individual tools and combine them from other
-  toolsets: empty construction, duplicate name rejection, and missing names
-  are covered in `toolset` and engine tests.
+- Construct toolset definitions from portable definitions alone (including
+  empty ones) and toolsets from individual tools and from other toolsets:
+  empty construction, duplicate name rejection (construction and
+  deserialization), rejection of a serialized version that disagrees with the
+  definitions, and missing names are covered in `toolset` and engine tests.
 - Change the definitions: each change produces one new `Tools` event;
   regrouping the same tools and grouping them differently across composition
   produce none.
@@ -202,17 +223,6 @@ and no new policy engine were required.
 - Authorization and MCP remain design constraints preserved by the contract;
   this change does not implement either, and discovery tools that operate on
   toolsets are not implemented.
-
-## Agreed follow-up on version ownership
-
-Move version derivation and duplicate-name checks from `Toolset` to
-`ToolsetDefinition`. A caller with only the definitions should be able to
-construct a valid toolset description without executable tools or a
-caller-supplied version. `Toolset` should delegate to that same constructor.
-
-On deserialization, reject duplicate names and a recorded version that
-disagrees with the definitions. Test both cases alongside the existing
-order and composition tests.
 
 ## Future direction
 

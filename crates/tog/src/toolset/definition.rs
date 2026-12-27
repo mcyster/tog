@@ -47,10 +47,6 @@ impl<'de> Deserialize<'de> for ToolsetVersion {
 }
 
 impl ToolsetDefinition {
-    pub fn new(version: ToolsetVersion, tools: Vec<crate::tool::ToolDefinition>) -> Self {
-        Self { version, tools }
-    }
-
     pub fn version(&self) -> &ToolsetVersion {
         &self.version
     }
@@ -69,6 +65,30 @@ impl ToolsetDefinition {
             .map(|definition| definition.name().to_string())
             .collect::<Vec<_>>()
             .join(", ")
+    }
+}
+
+#[derive(Deserialize)]
+struct ToolsetDefinitionSchema {
+    version: ToolsetVersion,
+    tools: Vec<crate::tool::ToolDefinition>,
+}
+
+impl<'de> Deserialize<'de> for ToolsetDefinition {
+    fn deserialize<DeserializerType>(
+        deserializer: DeserializerType,
+    ) -> Result<Self, DeserializerType::Error>
+    where
+        DeserializerType: Deserializer<'de>,
+    {
+        let schema = ToolsetDefinitionSchema::deserialize(deserializer)?;
+        let definition = Self::try_new(schema.tools).map_err(DeserializerType::Error::custom)?;
+        if schema.version != *definition.version() {
+            return Err(DeserializerType::Error::custom(
+                "the recorded toolset version does not match the derived version",
+            ));
+        }
+        Ok(definition)
     }
 }
 

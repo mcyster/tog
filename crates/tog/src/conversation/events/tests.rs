@@ -11,14 +11,10 @@ use super::{
 };
 use crate::conversation::{ConversationEvent, ConversationEventPayload, ConversationId};
 use crate::tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName};
-use crate::toolset::{ToolsetDefinition, ToolsetVersion};
+use crate::toolset::ToolsetDefinition;
 
 fn record(conversation_id: ConversationId, payload: ConversationEventPayload) -> ConversationEvent {
     ConversationEvent::new(conversation_id, payload)
-}
-
-fn toolset_version() -> ToolsetVersion {
-    ToolsetVersion::from_str("toolset_test").expect("the version should be valid")
 }
 
 #[test]
@@ -94,7 +90,8 @@ fn event_records_serialize_with_a_flat_type_discriminator() {
 fn every_event_kind_keeps_its_stable_discriminator() {
     let conversation_id = ConversationId::new();
     let id = ConversationEventId::new();
-    let tools = ToolsetDefinition::new(toolset_version(), vec![tool_definition("shell")]);
+    let tools = ToolsetDefinition::try_new(vec![tool_definition("shell")])
+        .expect("the toolset definition should be valid");
     let events = [
         (
             ConversationEventPayload::TurnStart(TurnStart::new(None, id)),
@@ -263,10 +260,9 @@ fn context_explicit_names_distinguish_repeated_types() {
 #[test]
 fn a_tools_event_persists_full_definitions() {
     let conversation_id = ConversationId::new();
-    let tools = ToolsetDefinition::new(
-        toolset_version(),
-        vec![tool_definition("shell"), tool_definition("search")],
-    );
+    let tools =
+        ToolsetDefinition::try_new(vec![tool_definition("shell"), tool_definition("search")])
+            .expect("the toolset definition should be valid");
     let event = record(
         conversation_id,
         ConversationEventPayload::Tools(tools.clone()),
@@ -274,7 +270,7 @@ fn a_tools_event_persists_full_definitions() {
 
     let value = serde_json::to_value(&event).expect("the tools event should serialize");
     assert_eq!(value["type"], "tools");
-    assert_eq!(value["version"], "toolset_test");
+    assert_eq!(value["version"], tools.version().as_str());
     assert_eq!(value["tools"][0]["name"], "shell");
     assert_eq!(value["tools"][0]["inputSchema"]["type"], "object");
     let restored: ConversationEvent =
@@ -490,7 +486,9 @@ fn an_operation_failure_round_trips_and_exposes_its_retry_guidance() {
 #[test]
 fn event_payloads_describe_themselves_concisely() {
     let id = ConversationEventId::new();
-    let tools = ToolsetDefinition::new(toolset_version(), vec![tool_definition("shell")]);
+    let tools = ToolsetDefinition::try_new(vec![tool_definition("shell")])
+        .expect("the toolset definition should be valid");
+    let tools_description = format!("tools v{}: shell", tools.version());
     let cases = [
         (
             ConversationEventPayload::User(
@@ -585,10 +583,7 @@ fn event_payloads_describe_themselves_concisely() {
             ),
             "context workspace (tog.workspace)".to_owned(),
         ),
-        (
-            ConversationEventPayload::Tools(tools),
-            "tools vtoolset_test: shell".to_owned(),
-        ),
+        (ConversationEventPayload::Tools(tools), tools_description),
     ];
 
     for (payload, expected) in cases {

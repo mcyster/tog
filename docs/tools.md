@@ -119,14 +119,19 @@ shell service; the CLI supplies that toolset to each session.
 
 A toolset is constructed from individual tools with `Toolset::try_new`, and
 from other toolsets with `Toolset::try_combine`, making composition a natural
-part of construction. Constructing rejects duplicate tool names; the
-collection-level invariant belongs to the toolset. `ToolDefinition` owns the
-validity of an individual definition — construction and deserialization
-enforce its invariants — so the toolset trusts the definitions of its tools.
-Individual tools carry no version. The toolset derives its version
-deterministically from its complete tool definitions, hashed in a canonical
-format sorted by tool name; construction order and composition grouping have
-no effect on the version.
+part of construction. `ToolsetDefinition` owns the validity and version of a
+collection of tool definitions: it is constructed with `ToolsetDefinition::try_new` from portable definitions alone — no executable tools and no caller-supplied
+version — and it enforces unique tool names while deriving the version
+deterministically from the complete definitions. Deserialization applies the
+same invariants and rejects a recorded version that disagrees with the
+definitions. `ToolDefinition` owns the validity of an individual definition —
+construction and deserialization enforce its invariants — so the toolset
+trusts the definitions of its tools. Individual tools carry no version.
+
+The version hashes the complete definitions in a canonical format sorted by
+tool name; construction order and composition grouping have no effect. The
+executable `Toolset` delegates construction of its portable definition to
+`ToolsetDefinition`; it owns the executable tools and their lookup.
 
 The session is supplied with a Toolset at construction and retains it across
 model invocations. Before an invocation it compares the toolset version with

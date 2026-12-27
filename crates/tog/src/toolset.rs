@@ -3,7 +3,7 @@ mod definition;
 #[cfg(test)]
 mod tests;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::tool::{Tool, ToolDefinition, ToolName};
 
@@ -16,7 +16,7 @@ pub struct Toolset {
 #[serde(transparent)]
 pub struct ToolsetVersion(String);
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ToolsetDefinition {
     version: ToolsetVersion,
     tools: Vec<ToolDefinition>,

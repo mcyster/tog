@@ -121,40 +121,90 @@ fn toolset_versions_preserve_the_supplied_value() {
 
 #[test]
 fn a_toolset_definition_round_trips_its_version_and_definitions() {
-    let definition = ToolsetDefinition::new(
-        ToolsetVersion::try_new("toolset_test".to_owned()).expect("the version should be valid"),
-        vec![tool_definition(
-            "echo",
-            "Echo a message.".to_owned(),
-            json_schema!({ "type": "object" }),
-        )],
-    );
+    let definition = ToolsetDefinition::try_new(vec![tool_definition(
+        "echo",
+        "Echo a message.".to_owned(),
+        json_schema!({ "type": "object" }),
+    )])
+    .expect("the toolset definition should be valid");
 
     let restored: ToolsetDefinition = serde_json::from_value(
         serde_json::to_value(&definition).expect("the definition should serialize"),
     )
     .expect("the definition should deserialize");
     assert_eq!(restored, definition);
-    assert_eq!(
-        restored.version(),
-        &ToolsetVersion::try_new("toolset_test".to_owned()).expect("the version should be valid")
-    );
+    assert_eq!(restored.version(), definition.version());
     assert_eq!(restored.tools().len(), 1);
     assert_eq!(restored.tools()[0].name().as_str(), "echo");
 }
 
 #[test]
-fn an_empty_toolset_definition_is_valid_and_round_trips() {
-    let definition = ToolsetDefinition::new(
-        ToolsetVersion::try_new("toolset_empty".to_owned()).expect("the version should be valid"),
-        Vec::new(),
+fn an_empty_toolset_definition_can_be_constructed_without_tools() {
+    let definition = ToolsetDefinition::try_new(Vec::new())
+        .expect("an empty toolset definition should be valid");
+    assert!(definition.tools().is_empty());
+    assert_eq!(
+        definition.describe(),
+        format!("v{}: ", definition.version())
     );
     let restored: ToolsetDefinition = serde_json::from_value(
         serde_json::to_value(&definition).expect("the definition should serialize"),
     )
     .expect("the definition should deserialize");
     assert_eq!(restored, definition);
-    assert!(definition.describe().starts_with("vtoolset_empty: "));
+}
+
+#[test]
+fn a_toolset_definition_rejects_duplicate_names_on_construction() {
+    assert!(matches!(
+        ToolsetDefinition::try_new(vec![
+            tool_definition("echo", "Echo a message.".to_owned(), json_schema!({ "type": "object" })),
+            tool_definition("echo", "Echo again.".to_owned(), json_schema!({ "type": "object" })),
+        ]),
+        Err(InvalidToolset::DuplicateToolName { name }) if name.as_str() == "echo"
+    ));
+}
+
+#[test]
+fn a_toolset_definition_rejects_duplicate_names_on_deserialization() {
+    let error = serde_json::from_value::<ToolsetDefinition>(serde_json::json!({
+        "version": "toolset_test",
+        "tools": [
+            {
+                "name": "echo",
+                "inputSchema": { "type": "object" }
+            },
+            {
+                "name": "echo",
+                "inputSchema": { "type": "object" }
+            }
+        ]
+    }))
+    .expect_err("a toolset definition with duplicate names should be rejected");
+    assert!(
+        error.to_string().contains("duplicate tool name"),
+        "the rejection must identify the duplicate name, was: {error}"
+    );
+}
+
+#[test]
+fn a_toolset_definition_rejects_an_inconsistent_serialized_version() {
+    let definition = ToolsetDefinition::try_new(vec![tool_definition(
+        "echo",
+        "Echo a message.".to_owned(),
+        json_schema!({ "type": "object" }),
+    )])
+    .expect("the toolset definition should be valid");
+    let mut serialized =
+        serde_json::to_value(&definition).expect("the definition should serialize");
+    serialized["version"] = serde_json::json!("wrong");
+
+    let error = serde_json::from_value::<ToolsetDefinition>(serialized)
+        .expect_err("a version that disagrees with the definitions should be rejected");
+    assert!(
+        error.to_string().contains("version"),
+        "the rejection must identify the inconsistent version, was: {error}"
+    );
 }
 
 #[test]
