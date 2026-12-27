@@ -31,7 +31,8 @@ pub use model::{
 };
 pub use tool_response::{InvalidToolOutcome, ToolOutcome, ToolResponse};
 pub use tools::{
-    InvalidToolDefinition, InvalidTools, Tool, ToolAvailability, ToolDefinition, ToolName, Tools,
+    InvalidToolDefinition, InvalidTools, InvalidToolsetVersion, Tool, ToolAvailability,
+    ToolDefinition, ToolName, Tools, ToolsetVersion,
 };
 pub use turn_end::{InvalidTurnOutcome, TurnEnd, TurnOutcome};
 pub use turn_start::TurnStart;

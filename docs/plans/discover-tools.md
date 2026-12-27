@@ -4,15 +4,22 @@ A tool can be available throughout a conversation and still require approval
 for a particular call. Listing a tool never grants permission to execute it.
 The surface that receives the request owns that decision at runtime.
 
-We agreed on the responsibilities below. The current implementation still
-uses a public `ToolRegistry`. Switch all callers to the new contracts in one change.
-Do not migrate stored conversations or add compatibility code for old tool
-APIs or event formats. The Rust signatures below are proposed.
+This plan is implemented. The current implementation uses tool providers and
+versioned toolsets; it no longer uses a public `ToolRegistry`. Stored
+conversations are not migrated and no compatibility code exists for the old
+tool APIs or event formats. One refinement was agreed after this plan was
+merged: versioning is a provider responsibility. `ToolDefinition` has no
+`version()`, individual tools have no version management, and the toolset
+derives its version deterministically from the complete definitions and the
+available provider provenance. The interfaces below are the implemented Rust
+contracts. This change adds no authorization framework and no MCP server or
+client; both remain design constraints preserved by the contract.
 
 ## Responsibilities
 
-- **ToolDefinition** describes a capability, its input and output schemas,
-  and the scopes it requires.
+- **ToolDefinition** describes a capability and its input and output schemas.
+  This change adds no required-scopes field; authorization remains a
+  surface-level decision, as described below.
 - **Tool** extends `ToolDefinition` with the ability to execute the operation.
 - **Toolset** is an immutable collection of tools with unique names. It
   supports iteration and lookup. The caller executes the selected tool.
@@ -25,10 +32,12 @@ without changing how it discovers tools.
 
 ## Runtime authorization
 
-Required scopes describe what a tool needs. Only the surface knows who is
-calling, which grants are current, and whether the specific arguments require
-additional approval. It checks each request before calling `execute`. If the
-check fails or approval is pending, the surface must withhold execution.
+Only the surface knows who is calling, which grants are current, and whether
+the specific arguments require additional approval. It checks each request
+before calling `execute`. If the check fails or approval is pending, the
+surface must withhold execution. Required scopes are one way a tool could
+describe its needs for that decision; implementing them is not part of this
+change.
 
 For example, a surface may allow a shell command that reads a file and
 require approval for another command that deletes it. Both requests can
@@ -60,32 +69,32 @@ decision.
 
 ## Record toolset changes
 
-Each tool declares an opaque version, such as a constant incremented when
-its behavior changes or the Git commit SHA of its configuration. A toolset
-derives its version by hashing the complete definitions, including versions
-and required scopes, in a canonical format sorted by tool name. Provider
-order and grouping have no effect.
+Versioning is a provider responsibility. Individual tools carry no version. A
+provider supplies implementation provenance where available, such as a build
+SHA, a configuration commit SHA, or a remote server version. The toolset
+derives its version deterministically from the complete definitions and the
+available provenance, hashed in a canonical format sorted by tool name.
+Provider order and grouping have no effect. Composite providers preserve
+constituent provenance when combining toolsets.
 
 Before each model invocation, the worker compares the selected toolset
 version with the latest `Tools` event. On change, it appends a `Tools` event
-with the toolset version and all versioned definitions. Omit an initial
+with the toolset version and all definitions. Omit an initial
 empty declaration and record an empty one when the last tool disappears.
 
 Keep versions in conversation history for debugging. Model drivers omit
 them from model input by default. Replay requires no discovery or execution.
 
-## Proposed interfaces
+## Implemented interfaces
 
 This Rust sketch omits async and ownership details.
 
 ```rust
 trait ToolDefinition {
     fn name(&self) -> &ToolName;
-    fn version(&self) -> &ToolVersion;
     fn description(&self) -> &str;
     fn parameters(&self) -> &Schema;
     fn result(&self) -> &Schema;
-    fn required_scopes(&self) -> &[Scope];
 }
 
 trait Tool: ToolDefinition {
@@ -103,45 +112,55 @@ trait ToolProvider {
 }
 ```
 
+The implemented `ToolDefinition` has no `version()` and no `required_scopes()`.
+Toolsets own versioning through derivation, and this change introduces no
+authorization framework: the surface still owns authorization decisions
+without a new policy engine.
+
 A caller can inspect a tool's requirements before using it.
 
 ```rust
-let tools = provider.tools().await?;
-let tool = tools.get(name).ok_or(UnknownTool)?;
+let toolset = provider.tools().await?;
+let tool = toolset.get(name).ok_or(UnknownTool)?;
 surface.authorize(tool, &arguments).await?;
 let result = tool.execute(arguments).await;
 ```
 
-## First implementation
+## Implementation
 
-1. Replace `ExecutableTool` with `Tool` extending `ToolDefinition`. Use the
-   new definition contract throughout. Record the versioned definitions and
-   toolset version. Keep executable objects, credentials,
-   and authorization state out of the conversation.
-2. Replace `ShellTools::register` with a provider that keeps one shell service
-   across discoveries. A later call must be able to wait for a process or
-   read output from an earlier call.
-3. Replace the public registry and definition-only toolset. Compose providers
-   at application startup. Allow empty discovery. Reject duplicate names
-   and propagate discovery failures before offering a partial set.
-4. Integrate lookup into the existing conversation flow. Preserve unknown-tool
-   handling and sequential execution. Update [tools](../tools.md) and
-   [architecture](../architecture.md) with the implemented boundaries.
+Implemented in one change:
 
-Use the shell provider and a test provider. The MCP mapping illustrates the
-contract. This change does not require an MCP server or a new policy engine.
+1. Replaced `ExecutableTool` with `Tool` extending `ToolDefinition`, and the
+   conversation `Tools` event now carries the derived toolset version.
+   Executable objects, credentials, and authorization state stay out of the
+   conversation.
+2. Replaced `ShellTools::register` with `ShellToolProvider`, which keeps one
+   shell service across discoveries.
+3. Replaced the public registry and definition-only toolset with
+   `Toolset`, `ToolProvider`, and `CompositeToolProvider`. The CLI composes
+   the shell provider at startup. Empty discovery is allowed; duplicate
+   names are rejected and discovery failures propagate before a partial set
+   is offered.
+4. Integrated lookup into the existing conversation flow. Unknown-tool
+   handling and sequential execution are preserved. The session resolves
+   each invocation's requests against the toolset it discovered for that
+   invocation. [Tools](../tools.md) and [architecture](../architecture.md)
+   describe the implemented boundaries.
+
+The shell provider and composite-toolset tests exercise the contract. No MCP
+server and no new policy engine were required.
 
 ## Verification
 
-- Combine providers with different dependencies through the same interface.
-  Check empty discovery, duplicate names, provider failure, and missing names.
-- List a tool, allow one call, then revoke access. Verify that the next call
-  cannot execute through the same toolset. Repeat with arguments that require
-  approval and verify that the tool sees no call while approval is pending.
-- Change only a tool version, then only its required scopes. Check that each
-  change produces one new `Tools` event. Regrouping providers produces none.
-- Change a binding between invocations without changing its versioned definition.
-  Verify that each invocation uses its own binding without a redundant event.
+- Combine providers with different dependencies through the same interface:
+  checked for empty discovery, duplicate names, provider failure, and missing
+  names in `tog-context` and `tog-engine` tests.
+- Change the toolset definitions or provenance: each change produces one new
+  `Tools` event; regrouping providers produces none.
+- Change a binding between invocations without changing the definitions or
+  provenance: each invocation uses its own binding without a redundant event.
   Remove the last tool and check the empty declaration.
-- Start a shell process, discover again, and read its output. Verify that
-  the conversation records the correlated response.
+- Start a shell process, discover again, and read its output: the conversation
+  records the correlated responses across discoveries.
+- Authorization and MCP remain design constraints preserved by the contract;
+  this change does not implement either.

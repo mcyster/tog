@@ -5,8 +5,9 @@ use futures_util::future::BoxFuture;
 use schemars::{Schema, schema_for};
 use serde_json::Value;
 
-use tog::conversation::{OperationFailure, ToolDefinition, ToolName};
-use tog_context::toolset::ExecutableTool;
+use tog::conversation::OperationFailure;
+use tog::conversation::ToolName;
+use tog_context::toolset::{Tool, ToolDefinition};
 
 use super::execution::{execution_failed, invalid_arguments};
 use super::service::ShellService;
@@ -16,7 +17,7 @@ use super::{
 };
 
 pub(super) struct ShellExecuteTool {
-    definition: ToolDefinition,
+    definition: tog::conversation::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -37,11 +38,25 @@ impl ShellExecuteTool {
     }
 }
 
-impl ExecutableTool for ShellExecuteTool {
-    fn definition(&self) -> &ToolDefinition {
-        &self.definition
+impl ToolDefinition for ShellExecuteTool {
+    fn name(&self) -> &ToolName {
+        self.definition.name()
     }
 
+    fn description(&self) -> &str {
+        self.definition.description()
+    }
+
+    fn parameters(&self) -> &Schema {
+        self.definition.parameters()
+    }
+
+    fn result(&self) -> &Schema {
+        self.definition.result()
+    }
+}
+
+impl Tool for ShellExecuteTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -63,7 +78,7 @@ impl ExecutableTool for ShellExecuteTool {
 }
 
 pub(super) struct ShellWaitTool {
-    definition: ToolDefinition,
+    definition: tog::conversation::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -84,11 +99,25 @@ impl ShellWaitTool {
     }
 }
 
-impl ExecutableTool for ShellWaitTool {
-    fn definition(&self) -> &ToolDefinition {
-        &self.definition
+impl ToolDefinition for ShellWaitTool {
+    fn name(&self) -> &ToolName {
+        self.definition.name()
     }
 
+    fn description(&self) -> &str {
+        self.definition.description()
+    }
+
+    fn parameters(&self) -> &Schema {
+        self.definition.parameters()
+    }
+
+    fn result(&self) -> &Schema {
+        self.definition.result()
+    }
+}
+
+impl Tool for ShellWaitTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -110,7 +139,7 @@ impl ExecutableTool for ShellWaitTool {
 }
 
 pub(super) struct ShellCancelTool {
-    definition: ToolDefinition,
+    definition: tog::conversation::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -130,11 +159,25 @@ impl ShellCancelTool {
     }
 }
 
-impl ExecutableTool for ShellCancelTool {
-    fn definition(&self) -> &ToolDefinition {
-        &self.definition
+impl ToolDefinition for ShellCancelTool {
+    fn name(&self) -> &ToolName {
+        self.definition.name()
     }
 
+    fn description(&self) -> &str {
+        self.definition.description()
+    }
+
+    fn parameters(&self) -> &Schema {
+        self.definition.parameters()
+    }
+
+    fn result(&self) -> &Schema {
+        self.definition.result()
+    }
+}
+
+impl Tool for ShellCancelTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -156,7 +199,7 @@ impl ExecutableTool for ShellCancelTool {
 }
 
 pub(super) struct StreamReadTool {
-    definition: ToolDefinition,
+    definition: tog::conversation::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -176,11 +219,25 @@ impl StreamReadTool {
     }
 }
 
-impl ExecutableTool for StreamReadTool {
-    fn definition(&self) -> &ToolDefinition {
-        &self.definition
+impl ToolDefinition for StreamReadTool {
+    fn name(&self) -> &ToolName {
+        self.definition.name()
     }
 
+    fn description(&self) -> &str {
+        self.definition.description()
+    }
+
+    fn parameters(&self) -> &Schema {
+        self.definition.parameters()
+    }
+
+    fn result(&self) -> &Schema {
+        self.definition.result()
+    }
+}
+
+impl Tool for StreamReadTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -206,8 +263,8 @@ fn tool_definition(
     description: &str,
     parameters: Schema,
     result: Schema,
-) -> ToolDefinition {
-    ToolDefinition::try_new(
+) -> tog::conversation::ToolDefinition {
+    tog::conversation::ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
         description.to_owned(),
         parameters,

@@ -265,7 +265,8 @@ the returned read reaches its end. The same rule applies to
 Failure handling is implemented as follows. Tool-call failures remain the
 existing `OperationFailure` problems: invalid arguments (including unknown or
 malformed execution and stream identifiers), launch failure as
-`execution_failed`, and unknown tool names handled by the registry. A failed
+`execution_failed`, and unknown tool names reported by the executing session.
+A failed
 command outcome is a successfully retrieved execution state: `exit_status` for
 a natural end, or an `error` of kind `timed_out`, `cancelled`, or
 `capture_failed`. Timeout and cancellation therefore appear in the state, not

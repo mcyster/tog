@@ -8,13 +8,15 @@ concrete shell tools.
 
 The conversation owns portable tool meaning:
 
-- `ConversationFact::ToolsAvailable { tools }` records the complete toolset the
+- `Tools` records the toolset version and the complete set of definitions the
   caller is offering before a model invocation. The latest declaration in the
   conversation is authoritative; each declaration replaces the previous
-  toolset, and an empty list removes all tools. Earlier declarations remain in
-  the ordered history.
+  toolset, and an empty declaration removes all tools. Earlier declarations
+  remain in the ordered history. The version is opaque conversation data kept
+  for debugging; model drivers omit it from model input.
 - `ToolDefinition` contains a name, a description, a `parameters` JSON Schema,
-  and a `result` JSON Schema.
+  and a `result` JSON Schema. Definitions are not versioned individually;
+  versioning belongs to the provider's toolset.
 - `ToolRequest` contains a portable `ToolCallId`, the tool name, JSON
   arguments, the producing `ModelInvocationId`, and optional `ModelData`.
 - `ToolResponse` references the same `ToolCallId` and contains a `ToolOutcome`:
@@ -23,8 +25,9 @@ The conversation owns portable tool meaning:
 The available toolset varies by conversation, not by model driver. The driver
 only presents recorded definitions through its provider mechanism and
 translates completed provider tool calls into portable requests. The caller
-executes tools and persists responses. Executable implementations and closures
-are registered outside the conversation and are never persisted.
+executes tools and persists responses. Executable implementations, tool
+providers, and credentials remain outside the conversation and are never
+persisted.
 
 `ToolDefinition` schemas are derived from Rust parameter and result types with
 [Schemars](https://docs.rs/schemars). Schemars generates JSON Schema; it does
@@ -43,10 +46,13 @@ mutating the recorded definition.
 
 `ConversationSession::invoke` owns the caller loop:
 
-1. Record `ToolsAvailable` from the registered toolset before every driver
-   invocation.
+1. Discover the toolset from the configured tool provider before every driver
+   invocation, and record a `Tools` event when the toolset version has
+   changed. An empty toolset records nothing initially, and records an empty
+   declaration when the last tool disappears.
 2. Persist completed driver output as it arrives, including every `ToolRequest`.
-3. Execute requested tools sequentially after their requests are persisted.
+3. Execute requested tools sequentially after their requests are persisted,
+   resolving each request against the toolset discovered for that invocation.
 4. Persist each correlated `ToolResponse`, including execution problems, before
    continuation.
 5. Invoke the model again with the updated conversation.
@@ -67,12 +73,45 @@ driver event batch is committed atomically; tool execution and result appends
 remain sequential and outside that transaction, so re-executing shell commands
 after a crash is not crash-safe.
 
+## Discovery and versioning
+
+A `ToolProvider` supplies the tools available for work. Each provider owns its
+dependencies, credentials, and service lifetime, and keeps the state its tools
+need across discoveries. A `CompositeToolProvider` implements the same
+contract by combining the toolsets of its providers; it rejects duplicate tool
+names and propagates a provider failure before offering a partial set. The CLI
+composes providers at startup.
+
+The discovered tools form a `Toolset`: an immutable collection with unique
+names that supports iteration and lookup. Providers construct a toolset with
+`Toolset::try_new`, supplying implementation provenance where available, such
+as a build SHA, a configuration commit SHA, or a remote server version.
+`Tool` extends `ToolDefinition` with the ability to execute the operation.
+
+Versioning is a provider responsibility. Individual tools carry no version.
+The toolset derives its version deterministically from the complete tool
+definitions and the available provenance, hashed in a canonical format sorted
+by tool name; provenance is sorted and deduplicated, so provider order and
+grouping have no effect. The shell provider supplies no provenance, so its
+version changes only when one of its definitions changes. A composite provider
+preserves the provenance of every constituent, so its version changes when any
+constituent's definitions or provenance change.
+
+Before each model invocation, the session discovers the toolset and compares
+its version with the latest `Tools` event. On a change it records a `Tools`
+event with the version and all definitions. Requests from that invocation
+resolve against the same discovered toolset, so discovering again during
+lookup cannot select a different binding under the same tool name. A binding
+change without a definition or provenance change produces no new event.
+
 ## Shell tools
 
 Phase 1 of the [shell-tools plan](plans/shell-tools.md) replaces the former
 `shell` tool with four tools: `shell_execute`, `shell_wait`, `shell_cancel`,
 and `stream_read`. They provide independent command execution, bounded inline
-output, and readable output streams.
+output, and readable output streams. `ShellToolProvider` supplies them and
+keeps one shell service across discoveries, so a later call can wait on or
+cancel an execution started by an earlier call.
 
 Each execution starts a fresh `/bin/sh -c COMMAND` with tog's inherited
 environment and current working directory. Stdin is closed. Setup commands,
@@ -176,6 +215,12 @@ approval prompts, sandbox policies, allowlists, or automatic retries.
 ## Dependencies
 
 - `schemars` derives JSON Schema from Rust types, as described above.
+  `tog-context` also depends on schemars because its executable tool contract
+  exposes the parameter and result schemas.
+- `sha2` provides a stable content hash for deriving toolset versions. The
+  standard library has no hash with a stable output across processes and
+  releases, and the same definitions must derive the same version everywhere;
+  sha2 is the conventional pure-Rust choice from the RustCrypto project.
 - `nix` provides safe process-group signalling. The standard library has no
   safe process-group kill, and `tog` forbids unsafe code.
 - `tempfile` provides `SpooledTempFile` memory-to-disk rollover. The standard

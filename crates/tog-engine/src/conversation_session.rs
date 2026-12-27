@@ -8,12 +8,12 @@ use futures_util::StreamExt;
 use tog::conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
     ConversationEventPersistence, ConversationId, FailureCategory, ModelContinuation, ModelOutcome,
-    ModelRequest, ModelResponse, OperationFailure, ToolOutcome, ToolResponse, TurnEnd, TurnOutcome,
-    TurnStart, User, UserContent, latest_tools,
+    ModelRequest, ModelResponse, OperationFailure, ToolOutcome, ToolRequest, ToolResponse, TurnEnd,
+    TurnOutcome, TurnStart, User, UserContent, latest_tools,
 };
 use tog::conversation_store::ConversationStore;
 use tog::model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, TurnInput};
-use tog_context::toolset::{ToolRegistry, Toolset};
+use tog_context::toolset::{ToolProvider, Toolset};
 
 pub type ConversationSessionResult<T> = Result<T, Box<dyn Error>>;
 
@@ -28,7 +28,7 @@ pub struct ConversationSession<Store: ConversationStore> {
     conversation_id: ConversationId,
     conversation_store: Store,
     model_driver: Box<dyn ModelDriver>,
-    tool_registry: ToolRegistry,
+    tool_provider: Box<dyn ToolProvider>,
     expected_head: Cell<Option<ConversationEventId>>,
 }
 
@@ -36,13 +36,13 @@ impl<Store: ConversationStore> ConversationSession<Store> {
     pub fn create(
         conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
-        tool_registry: ToolRegistry,
+        tool_provider: Box<dyn ToolProvider>,
     ) -> Self {
         Self {
             conversation_id: ConversationId::new(),
             conversation_store,
             model_driver,
-            tool_registry,
+            tool_provider,
             expected_head: Cell::new(None),
         }
     }
@@ -51,7 +51,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         conversation_id: ConversationId,
         conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
-        tool_registry: ToolRegistry,
+        tool_provider: Box<dyn ToolProvider>,
     ) -> ConversationSessionResult<Self> {
         let conversation = conversation_store.get(conversation_id)?;
         let expected_head = conversation.events().last().map(|event| event.id());
@@ -59,7 +59,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
             conversation_id,
             conversation_store,
             model_driver,
-            tool_registry,
+            tool_provider,
             expected_head: Cell::new(expected_head),
         })
     }
@@ -97,15 +97,16 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         let mut continuation_rounds = 0_u32;
 
         loop {
-            let desired_tools = Toolset::immediate(self.tool_registry.definitions()).into_tools();
+            let toolset = self.tool_provider.tools().await?;
+            let declaration = toolset.declaration();
             let conversation = self.load()?;
             let should_emit_tools = match latest_tools(conversation.events()) {
-                None => !desired_tools.tools().is_empty(),
-                Some(effective) => effective != &desired_tools,
+                None => !declaration.tools().is_empty(),
+                Some(effective) => effective.version() != declaration.version(),
             };
             if should_emit_tools {
                 self.append(vec![
-                    self.complete_event(ConversationEventPayload::Tools(desired_tools)),
+                    self.complete_event(ConversationEventPayload::Tools(declaration)),
                 ])?;
             }
             let conversation = self.load()?;
@@ -286,7 +287,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
             }
 
             for (tool_request_id, request) in &tool_requests {
-                let outcome = self.tool_registry.execute(request).await;
+                let outcome = resolve_tool_request(&toolset, request).await;
                 self.append(vec![self.complete_event(
                     ConversationEventPayload::ToolResponse(ToolResponse::new(
                         *tool_request_id,
@@ -387,6 +388,22 @@ fn pending_user_id(conversation: &dyn Conversation) -> Option<ConversationEventI
             }
             _ => None,
         })
+}
+
+async fn resolve_tool_request(toolset: &Toolset, request: &ToolRequest) -> ToolOutcome {
+    let Some(tool) = toolset.get(request.tool_name()) else {
+        let failure = OperationFailure::try_new(
+            FailureCategory::UnknownTool,
+            format!("unknown tool: {}", request.tool_name()),
+            None,
+        )
+        .expect("the unknown-tool failure should be valid");
+        return ToolOutcome::Failed { failure };
+    };
+    match tool.execute(request.arguments().clone()).await {
+        Ok(value) => ToolOutcome::Succeeded { value },
+        Err(failure) => ToolOutcome::Failed { failure },
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]

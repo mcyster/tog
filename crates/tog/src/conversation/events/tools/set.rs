@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
-use super::{InvalidTools, Tool, ToolAvailability, ToolDefinition, Tools};
+use super::{InvalidTools, Tool, ToolAvailability, ToolDefinition, Tools, ToolsetVersion};
 
 impl Tool {
     pub fn new(definition: ToolDefinition, availability: ToolAvailability) -> Self {
@@ -27,8 +27,12 @@ impl Tool {
 }
 
 impl Tools {
-    pub fn new(tools: Vec<Tool>) -> Self {
-        Self { tools }
+    pub fn new(version: ToolsetVersion, tools: Vec<Tool>) -> Self {
+        Self { version, tools }
+    }
+
+    pub fn version(&self) -> &ToolsetVersion {
+        &self.version
     }
 
     pub fn tools(&self) -> &[Tool] {
@@ -36,6 +40,10 @@ impl Tools {
     }
 
     pub fn describe(&self) -> String {
+        format!("v{}: {}", self.version, self.describe_tool_names())
+    }
+
+    fn describe_tool_names(&self) -> String {
         self.tools
             .iter()
             .map(|tool| {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use tog::conversation::{FailureCategory, OperationFailure};
-use tog_context::toolset::ExecutableTool;
+use tog_context::toolset::Tool;
 use uuid::Uuid;
 
 use super::service::ShellService;

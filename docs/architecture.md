@@ -34,11 +34,11 @@ Portable conversation meaning must not depend on another provider's protocol.
 
 Tog is a Cargo workspace of focused crates under `crates/`. The `tog` crate holds
 the portable conversation and event model, the model-driver interface, asset
-definitions, and the storage contracts. `tog-context` supplies the environment and
-toolset; `tog-engine` executes conversations; `tog-tools` and `tog-store-local`
-hold concrete tool and filesystem-store implementations; and `tog-cli` composes
-the `tog` executable. Each model-driver provider lives in its own crate: 
-`tog-driver-openai` for the OpenAI Responses API,
+definitions, and the storage contracts. `tog-context` supplies the environment,
+tool providers, and toolsets; `tog-engine` executes conversations; `tog-tools`
+and `tog-store-local` hold concrete tool and filesystem-store implementations;
+and `tog-cli` composes the `tog` executable. Each model-driver provider lives in
+its own crate: `tog-driver-openai` for the OpenAI Responses API,
 `tog-driver-openrouter-completions` for OpenRouter's OpenAI-compatible chat
 completions API, `tog-driver-openrouter-responses` for OpenRouter's Responses
 API, and `tog-driver-gemini-interactions` for Google's Gemini Interactions API.
@@ -47,8 +47,8 @@ Within the workspace, `Conversation` defines the event model, `ConversationStore
 its retrieval-and-append contract, `ModelDriver` the provider boundary, and each
 driver crate its concrete integration. `ConversationSession` coordinates a
 bounded loop with sequential tool execution. The CLI selects a driver, local
-storage, and concrete tools. Assets are immutable files managed through
-`AssetStore`.
+storage, and composes tool providers (currently the shell tool provider) for
+the session. Assets are immutable files managed through `AssetStore`.
 
 The context/session model must not be inferred from the existing
 `ConversationSession` name. Daemon scheduling, automatic recovery and retries,

@@ -34,8 +34,9 @@ input, and they do not trigger tool execution or change control flow. Intermedia
 provider progress stays live while completed assistant outputs, tool requests,
 outcomes, usage, and failures remain durable.
 
-`Tools` declares the available definitions; executable implementations live
-outside the conversation. `Context` supplies named, typed values that consumers
+`Tools` declares the available definitions with the toolset version;
+executable implementations live outside the conversation and are supplied by
+tool providers. `Context` supplies named, typed values that consumers
 interpret when applicable. Neither a context value nor provider-specific display
 text automatically becomes model input.
 

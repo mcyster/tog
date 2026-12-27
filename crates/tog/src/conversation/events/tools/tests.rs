@@ -1,6 +1,9 @@
 use schemars::json_schema;
 
-use super::{InvalidToolDefinition, Tool, ToolAvailability, ToolDefinition, ToolName, Tools};
+use super::{
+    InvalidToolDefinition, InvalidToolsetVersion, Tool, ToolAvailability, ToolDefinition, ToolName,
+    Tools, ToolsetVersion,
+};
 
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
@@ -12,6 +15,10 @@ fn tool_definition(name: &str) -> ToolDefinition {
     .expect("the tool definition should be valid")
 }
 
+fn toolset_version() -> ToolsetVersion {
+    ToolsetVersion::try_new("toolset_test".to_owned()).expect("the version should be valid")
+}
+
 #[test]
 fn tool_names_reject_blank_values() {
     assert_eq!(
@@ -19,6 +26,21 @@ fn tool_names_reject_blank_values() {
         Err(InvalidToolDefinition::EmptyToolName)
     );
     assert!(serde_json::from_str::<ToolName>("\"  \"").is_err());
+}
+
+#[test]
+fn toolset_versions_reject_blank_values() {
+    assert_eq!(
+        ToolsetVersion::try_new("  ".to_owned()),
+        Err(InvalidToolsetVersion::EmptyVersion)
+    );
+    assert!(serde_json::from_str::<ToolsetVersion>("\" \"").is_err());
+}
+
+#[test]
+fn toolset_versions_preserve_the_supplied_value() {
+    let version = ToolsetVersion::try_new(" v1 ".to_owned()).expect("the version should be valid");
+    assert_eq!(version.as_str(), " v1 ");
 }
 
 #[test]
@@ -35,16 +57,20 @@ fn tool_definitions_reject_a_blank_description() {
 }
 
 #[test]
-fn tools_round_trip_their_definitions_and_availability() {
-    let tools = Tools::new(vec![
-        Tool::new(tool_definition("shell"), ToolAvailability::Immediate),
-        Tool::new(tool_definition("search"), ToolAvailability::Discoverable),
-    ]);
+fn tools_round_trip_their_version_definitions_and_availability() {
+    let tools = Tools::new(
+        toolset_version(),
+        vec![
+            Tool::new(tool_definition("shell"), ToolAvailability::Immediate),
+            Tool::new(tool_definition("search"), ToolAvailability::Discoverable),
+        ],
+    );
 
     let restored: Tools =
         serde_json::from_value(serde_json::to_value(&tools).expect("the tools should serialize"))
             .expect("the tools should deserialize");
     assert_eq!(restored, tools);
+    assert_eq!(restored.version(), &toolset_version());
     assert_eq!(restored.tools().len(), 2);
     assert_eq!(
         restored.tools()[0].availability(),
@@ -78,7 +104,7 @@ fn availability_serializes_its_policy_names() {
 
 #[test]
 fn empty_tools_are_valid_and_clear_available_tools() {
-    let tools = Tools::new(Vec::new());
+    let tools = Tools::new(toolset_version(), Vec::new());
     assert!(tools.tools().is_empty());
     tools
         .ensure_valid()
@@ -86,8 +112,18 @@ fn empty_tools_are_valid_and_clear_available_tools() {
 }
 
 #[test]
+fn tools_reject_a_blank_deserialized_version() {
+    let tools: Result<Tools, _> = serde_json::from_value(serde_json::json!({
+        "version": "   ",
+        "tools": []
+    }));
+    assert!(tools.is_err());
+}
+
+#[test]
 fn tools_reject_an_invalid_deserialized_definition() {
     let tools: Tools = serde_json::from_value(serde_json::json!({
+        "version": "toolset_test",
         "tools": [{
             "definition": {
                 "name": "shell",

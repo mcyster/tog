@@ -12,10 +12,11 @@ pub use events::{
     InvalidConversationEventId, InvalidModelData, InvalidModelId, InvalidModelRequest,
     InvalidModelResponse, InvalidModelSpecificEvent, InvalidOperationFailure, InvalidProviderId,
     InvalidToolDefinition, InvalidToolOutcome, InvalidToolRequest, InvalidTools,
-    InvalidTurnOutcome, InvalidUsage, InvalidUser, ModelContinuation, ModelData, ModelEvent,
-    ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent,
-    OperationFailure, ProviderId, Tool, ToolAvailability, ToolDefinition, ToolName, ToolOutcome,
-    ToolRequest, ToolResponse, Tools, TurnEnd, TurnOutcome, TurnStart, Usage, User, UserContent,
+    InvalidToolsetVersion, InvalidTurnOutcome, InvalidUsage, InvalidUser, ModelContinuation,
+    ModelData, ModelEvent, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
+    ModelSpecificEvent, OperationFailure, ProviderId, Tool, ToolAvailability, ToolDefinition,
+    ToolName, ToolOutcome, ToolRequest, ToolResponse, Tools, ToolsetVersion, TurnEnd, TurnOutcome,
+    TurnStart, Usage, User, UserContent,
 };
 pub use history::{ConversationHistory, InvalidConversation};
 pub use id::{ConversationId, InvalidConversationId};

@@ -7,12 +7,17 @@ use super::{
     FailureCategory, InvalidModelResponse, InvalidModelSpecificEvent, InvalidUsage, InvalidUser,
     ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
     ModelSpecificEvent, OperationFailure, ProviderId, Tool, ToolAvailability, ToolOutcome,
-    ToolRequest, ToolResponse, Tools, TurnEnd, TurnOutcome, TurnStart, Usage, User, UserContent,
+    ToolRequest, ToolResponse, Tools, ToolsetVersion, TurnEnd, TurnOutcome, TurnStart, Usage, User,
+    UserContent,
 };
 use crate::conversation::{ConversationEvent, ConversationEventPayload, ConversationId};
 
 fn record(conversation_id: ConversationId, payload: ConversationEventPayload) -> ConversationEvent {
     ConversationEvent::new(conversation_id, payload)
+}
+
+fn toolset_version() -> ToolsetVersion {
+    ToolsetVersion::from_str("toolset_test").expect("the version should be valid")
 }
 
 #[test]
@@ -89,10 +94,13 @@ fn event_records_serialize_with_a_flat_type_discriminator() {
 fn every_event_kind_keeps_its_stable_discriminator() {
     let conversation_id = ConversationId::new();
     let id = ConversationEventId::new();
-    let tools = Tools::new(vec![Tool::new(
-        tool_definition("shell"),
-        ToolAvailability::Immediate,
-    )]);
+    let tools = Tools::new(
+        toolset_version(),
+        vec![Tool::new(
+            tool_definition("shell"),
+            ToolAvailability::Immediate,
+        )],
+    );
     let events = [
         (
             ConversationEventPayload::TurnStart(TurnStart::new(None, id)),
@@ -262,10 +270,13 @@ fn context_explicit_names_distinguish_repeated_types() {
 #[test]
 fn a_tools_event_persists_full_definitions_with_availability() {
     let conversation_id = ConversationId::new();
-    let tools = Tools::new(vec![
-        Tool::new(tool_definition("shell"), ToolAvailability::Immediate),
-        Tool::new(tool_definition("search"), ToolAvailability::Discoverable),
-    ]);
+    let tools = Tools::new(
+        toolset_version(),
+        vec![
+            Tool::new(tool_definition("shell"), ToolAvailability::Immediate),
+            Tool::new(tool_definition("search"), ToolAvailability::Discoverable),
+        ],
+    );
     let event = record(
         conversation_id,
         ConversationEventPayload::Tools(tools.clone()),
@@ -273,6 +284,7 @@ fn a_tools_event_persists_full_definitions_with_availability() {
 
     let value = serde_json::to_value(&event).expect("the tools event should serialize");
     assert_eq!(value["type"], "tools");
+    assert_eq!(value["version"], "toolset_test");
     assert_eq!(value["tools"][0]["availability"], "immediate");
     assert_eq!(value["tools"][1]["availability"], "discoverable");
     assert_eq!(value["tools"][0]["definition"]["name"], "shell");
@@ -489,10 +501,13 @@ fn an_operation_failure_round_trips_and_exposes_its_retry_guidance() {
 #[test]
 fn event_payloads_describe_themselves_concisely() {
     let id = ConversationEventId::new();
-    let tools = Tools::new(vec![Tool::new(
-        tool_definition("shell"),
-        ToolAvailability::Immediate,
-    )]);
+    let tools = Tools::new(
+        toolset_version(),
+        vec![Tool::new(
+            tool_definition("shell"),
+            ToolAvailability::Immediate,
+        )],
+    );
     let cases = [
         (
             ConversationEventPayload::User(
@@ -590,7 +605,7 @@ fn event_payloads_describe_themselves_concisely() {
         ),
         (
             ConversationEventPayload::Tools(tools),
-            "tools shell".to_owned(),
+            "tools vtoolset_test: shell".to_owned(),
         ),
     ];
 

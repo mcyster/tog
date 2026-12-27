@@ -11,8 +11,8 @@ use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
     FailureCategory, ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse,
     ModelSource, ModelSpecificEvent, OperationFailure, ProviderId, Tool, ToolAvailability,
-    ToolDefinition, ToolName, ToolOutcome, ToolRequest, ToolResponse, Tools, TurnEnd, TurnOutcome,
-    TurnStart, User, UserContent,
+    ToolDefinition, ToolName, ToolOutcome, ToolRequest, ToolResponse, Tools, ToolsetVersion,
+    TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
 
 fn tool_definition(name: &str) -> ToolDefinition {
@@ -41,6 +41,7 @@ fn user_event(conversation_id: ConversationId, content: &str) -> ConversationEve
 
 fn toolset_event(conversation_id: ConversationId, tools: Vec<ToolDefinition>) -> ConversationEvent {
     let tools = Tools::new(
+        ToolsetVersion::from_str("toolset_test").expect("the version should be valid"),
         tools
             .into_iter()
             .map(|definition| Tool::new(definition, ToolAvailability::Immediate))
@@ -264,6 +265,7 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
         "id": ConversationEventId::new(),
         "timestamp": "2026-08-22T18:42:31.482Z",
         "type": "tools",
+        "version": "toolset_test",
         "tools": [{
             "definition": {
                 "name": "shell",

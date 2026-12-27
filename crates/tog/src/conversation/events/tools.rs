@@ -17,6 +17,10 @@ pub enum ToolAvailability {
 #[serde(transparent)]
 pub struct ToolName(String);
 
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct ToolsetVersion(String);
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ToolDefinition {
     name: ToolName,
@@ -33,6 +37,7 @@ pub struct Tool {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Tools {
+    version: ToolsetVersion,
     tools: Vec<Tool>,
 }
 
@@ -40,6 +45,11 @@ pub struct Tools {
 pub enum InvalidToolDefinition {
     EmptyToolName,
     EmptyDescription,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum InvalidToolsetVersion {
+    EmptyVersion,
 }
 
 #[derive(Debug, Eq, PartialEq)]

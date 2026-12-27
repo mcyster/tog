@@ -10,7 +10,7 @@ use tog::conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload, ConversationId,
     ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
     ProviderId, Tool, ToolAvailability, ToolDefinition, ToolName, ToolOutcome, ToolRequest,
-    ToolResponse, Tools, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
+    ToolResponse, Tools, ToolsetVersion, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
 use tog::conversation_store::{ConversationStore, ConversationStoreError, InvalidAppend};
 
@@ -497,10 +497,14 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
     let tool_request_event = tool_request_event(model_request_id, r#"{ "command": "pwd" }"#);
     let tools = ConversationEvent::new(
         conversation_id,
-        ConversationEventPayload::Tools(Tools::new(vec![Tool::new(
-            tool_definition.clone(),
-            ToolAvailability::Immediate,
-        )])),
+        ConversationEventPayload::Tools(Tools::new(
+            ToolsetVersion::try_new("toolset_test".to_owned())
+                .expect("the version should be valid"),
+            vec![Tool::new(
+                tool_definition.clone(),
+                ToolAvailability::Immediate,
+            )],
+        )),
     );
     let tool_request_event = ConversationEvent::new(conversation_id, tool_request_event);
     let tool_request_id = tool_request_event.id();
