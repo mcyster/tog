@@ -7,11 +7,11 @@ use super::{
     process_event, resolve_event_type,
 };
 use crate::sse::ServerSentEvent;
-use tog::conversation::{
+use tog_conversation::{
     AssistantResponse, ConversationEventPersistence, ModelContinuation, ModelOutcome,
     ModelResponse, ToolRequest,
 };
-use tog::tool::FailureCategory;
+use tog_tool::FailureCategory;
 
 fn response_byte_stream(chunks: Vec<Vec<u8>>) -> ResponseByteStream {
     futures_util::stream::iter(
@@ -55,7 +55,7 @@ fn assistant(output: &ModelDriverOutput) -> Option<&AssistantResponse> {
     }
 }
 
-fn specific(output: &ModelDriverOutput) -> Option<&tog::conversation::ModelSpecificEvent> {
+fn specific(output: &ModelDriverOutput) -> Option<&tog_conversation::ModelSpecificEvent> {
     match output {
         ModelDriverOutput::ModelSpecificEvent(event) => Some(event),
         _ => None,

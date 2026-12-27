@@ -11,8 +11,7 @@ use std::sync::Arc;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use tog::tool::Tool;
-use tog::toolset::{InvalidToolset, StaticToolset};
+use tog_tool::{InvalidToolset, StaticToolset, Tool};
 
 const DEFAULT_WAIT_SECONDS: u64 = 30;
 const DEFAULT_TIMEOUT_SECONDS: u64 = 30;

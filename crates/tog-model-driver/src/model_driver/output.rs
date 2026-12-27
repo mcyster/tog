@@ -1,4 +1,4 @@
-use crate::conversation::{AssistantResponse, ModelResponse, ModelSpecificEvent, ToolRequest};
+use tog_conversation::{AssistantResponse, ModelResponse, ModelSpecificEvent, ToolRequest};
 
 use super::EmptyModelDriverOutputBatch;
 

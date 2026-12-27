@@ -7,7 +7,9 @@ license.workspace = true
 
 [dependencies]
 futures-util = "0.3"
-tog = { path = "../tog" }
+tog-conversation = { path = "../tog-conversation" }
+tog-model-driver = { path = "../tog-model-driver" }
+tog-tool = { path = "../tog-tool" }
 
 [dev-dependencies]
 schemars = { version = "1.2", features = ["derive"] }

@@ -9,10 +9,10 @@ mod record;
 #[cfg(test)]
 mod tests;
 
-use tog::conversation::{
-    ConversationEvent, ConversationEventId, ConversationHistory, ConversationId,
+use tog_conversation::{
+    ConversationEvent, ConversationEventId, ConversationHistory, ConversationId, ConversationStore,
+    ConversationStoreError, InvalidAppend,
 };
-use tog::conversation_store::{ConversationStore, ConversationStoreError, InvalidAppend};
 
 use crate::private_directory;
 
@@ -55,7 +55,7 @@ impl ConversationStore for FileConversationStore {
     fn get(
         &self,
         conversation_id: ConversationId,
-    ) -> Result<Box<dyn tog::conversation::Conversation>, ConversationStoreError> {
+    ) -> Result<Box<dyn tog_conversation::Conversation>, ConversationStoreError> {
         let records = self.read_log(conversation_id)?;
         let events = records.into_iter().map(|record| record.event).collect();
         let conversation = ConversationHistory::from_events(events)

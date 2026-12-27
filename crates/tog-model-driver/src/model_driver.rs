@@ -10,7 +10,7 @@ pub use turn_input::TurnInput;
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
 
-use crate::conversation::{ConversationEventId, ConversationViewError, ModelSource};
+use tog_conversation::{ConversationEventId, ConversationViewError, ModelSource};
 
 pub type ModelOutputStream = BoxStream<'static, Result<ModelDriverOutputBatch, ModelDriverError>>;
 

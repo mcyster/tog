@@ -11,13 +11,13 @@ use super::{
     failed_outcome, is_context_limit_payload, provider_failure,
 };
 use crate::sse::{ServerSentEvent, ServerSentEventDecoder, SseError};
-use tog::conversation::{
+use tog_conversation::{
     AssistantResponse, ConversationEventId, InvalidAssistantResponse, InvalidModelResponse,
     InvalidModelSpecificEvent, InvalidToolRequest, ModelContinuation, ModelData, ModelOutcome,
     ModelResponse, ModelSpecificEvent, ToolRequest, Usage,
 };
-use tog::model_driver::{ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream};
-use tog::tool::{FailureCategory, ToolName};
+use tog_model_driver::{ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream};
+use tog_tool::{FailureCategory, ToolName};
 
 type ResponseByteStream = BoxStream<'static, Result<Vec<u8>, OpenRouterResponsesError>>;
 

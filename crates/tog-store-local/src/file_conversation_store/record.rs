@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use tog::conversation::ConversationEvent;
+use tog_conversation::ConversationEvent;
 
 const SCHEMA_VERSION: u32 = 18;
 

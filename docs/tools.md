@@ -6,15 +6,14 @@ concrete shell tools.
 
 ## Ownership
 
-The `tog` crate organizes tools into two sibling modules. `tog::tool` holds an
-individual tool and its portable description — `ToolName`, `ToolDefinition`
-(the MCP-conforming shape below), the executable `Tool` trait, and the
+The `tog-tool` crate defines tools and toolsets. It holds an individual tool
+and its portable description — `ToolName`, `ToolDefinition` (the
+MCP-conforming shape below), the executable `Tool` trait, and the
 `OperationFailure` type a tool returns — with no knowledge of toolsets or
-conversations. `tog::toolset` depends on `tool` and holds `Toolset`, its
-immutable and versioned collection, plus the portable `ToolsetDefinition`
-(version plus tool definitions) and `ToolsetVersion`. A developer implementing
-a tool needs only `tog::tool`; code assembling tools into a toolset depends on
-both.
+conversations. It also holds `Toolset`, its immutable and versioned
+collection, plus the portable `ToolsetDefinition` (version plus tool
+definitions) and `ToolsetVersion`. A developer implementing a tool needs only
+`tog-tool`; code assembling tools into a toolset uses the same crate.
 
 The conversation owns portable tool meaning:
 

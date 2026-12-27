@@ -16,14 +16,6 @@ impl FailureCategory {
                 | Self::TimedOut
         )
     }
-
-    #[allow(dead_code)]
-    pub(crate) fn execution_known(self) -> bool {
-        !matches!(
-            self,
-            Self::Transport | Self::StreamInterrupted | Self::TimedOut
-        )
-    }
 }
 
 impl OperationFailure {
@@ -57,12 +49,7 @@ impl OperationFailure {
         self.category.retryable()
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn execution_known(&self) -> bool {
-        self.category.execution_known()
-    }
-
-    pub(crate) fn ensure_valid(&self) -> Result<(), InvalidOperationFailure> {
+    pub fn ensure_valid(&self) -> Result<(), InvalidOperationFailure> {
         if self.message.trim().is_empty() {
             return Err(InvalidOperationFailure::EmptyMessage);
         }

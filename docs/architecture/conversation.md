@@ -92,11 +92,13 @@ recovery, and tools running while model output is still arriving belong to the
 ## Follow the boundary into detail
 
 For the exact declarations and permitted output variants, start with
-[`conversation/events.rs`](../../src/conversation/events.rs) and
-[`model_driver.rs`](../../src/model_driver.rs). For the store contract that
-retrieves conversations and atomically appends events, read
-[`conversation_store.rs`](../../src/conversation_store.rs). For orchestration
-behavior, read [`conversation_session.rs`](../../src/conversation_session.rs).
+[`conversation/events.rs`](../../crates/tog-conversation/src/conversation/events.rs)
+and
+[`model_driver.rs`](../../crates/tog-model-driver/src/model_driver.rs). For the
+store contract that retrieves conversations and atomically appends events, read
+[`conversation_store.rs`](../../crates/tog-conversation/src/conversation_store.rs).
+For orchestration behavior, read
+[`conversation_session.rs`](../../crates/tog-engine/src/conversation_session.rs).
 
 For the broader semantic intent, provider replay, and event relationships, read
 [the conversation model](../conversation.md). It includes intended guarantees

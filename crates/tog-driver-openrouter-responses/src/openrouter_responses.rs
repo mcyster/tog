@@ -11,9 +11,9 @@ use reqwest::Client;
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
-use tog::conversation::{ModelId, ModelOutcome, ModelSource, ProviderId};
-use tog::model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
-use tog::tool::{FailureCategory, OperationFailure};
+use tog_conversation::{ModelId, ModelOutcome, ModelSource, ProviderId};
+use tog_model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
+use tog_tool::{FailureCategory, OperationFailure};
 
 const PROVIDER_PAYLOAD_VERSION: u32 = 1;
 const REASONING_ITEM_EVENT_TYPE: &str = "response_reasoning_item";

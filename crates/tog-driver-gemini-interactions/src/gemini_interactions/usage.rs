@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use tog::conversation::Usage;
+use tog_conversation::Usage;
 
 pub(super) fn parsed_usage(payload: &Value) -> Option<Usage> {
     let usage = payload

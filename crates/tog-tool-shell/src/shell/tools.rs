@@ -5,7 +5,7 @@ use futures_util::future::BoxFuture;
 use schemars::{Schema, schema_for};
 use serde_json::Value;
 
-use tog::tool::{OperationFailure, Tool, ToolName};
+use tog_tool::{OperationFailure, Tool, ToolName};
 
 use super::execution::{execution_failed, invalid_arguments};
 use super::service::ShellService;
@@ -15,7 +15,7 @@ use super::{
 };
 
 pub(super) struct ShellExecuteTool {
-    definition: tog::tool::ToolDefinition,
+    definition: tog_tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -37,7 +37,7 @@ impl ShellExecuteTool {
 }
 
 impl Tool for ShellExecuteTool {
-    fn definition(&self) -> &tog::tool::ToolDefinition {
+    fn definition(&self) -> &tog_tool::ToolDefinition {
         &self.definition
     }
 
@@ -62,7 +62,7 @@ impl Tool for ShellExecuteTool {
 }
 
 pub(super) struct ShellWaitTool {
-    definition: tog::tool::ToolDefinition,
+    definition: tog_tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -84,7 +84,7 @@ impl ShellWaitTool {
 }
 
 impl Tool for ShellWaitTool {
-    fn definition(&self) -> &tog::tool::ToolDefinition {
+    fn definition(&self) -> &tog_tool::ToolDefinition {
         &self.definition
     }
 
@@ -109,7 +109,7 @@ impl Tool for ShellWaitTool {
 }
 
 pub(super) struct ShellCancelTool {
-    definition: tog::tool::ToolDefinition,
+    definition: tog_tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -130,7 +130,7 @@ impl ShellCancelTool {
 }
 
 impl Tool for ShellCancelTool {
-    fn definition(&self) -> &tog::tool::ToolDefinition {
+    fn definition(&self) -> &tog_tool::ToolDefinition {
         &self.definition
     }
 
@@ -155,7 +155,7 @@ impl Tool for ShellCancelTool {
 }
 
 pub(super) struct StreamReadTool {
-    definition: tog::tool::ToolDefinition,
+    definition: tog_tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -176,7 +176,7 @@ impl StreamReadTool {
 }
 
 impl Tool for StreamReadTool {
-    fn definition(&self) -> &tog::tool::ToolDefinition {
+    fn definition(&self) -> &tog_tool::ToolDefinition {
         &self.definition
     }
 
@@ -205,8 +205,8 @@ fn tool_definition(
     description: &str,
     parameters: Schema,
     result: Schema,
-) -> tog::tool::ToolDefinition {
-    tog::tool::ToolDefinition::try_new(
+) -> tog_tool::ToolDefinition {
+    tog_tool::ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
         Some(description.to_owned()),
         parameters,

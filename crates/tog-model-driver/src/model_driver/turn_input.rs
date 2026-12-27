@@ -1,8 +1,8 @@
-use crate::conversation::{
+use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationView, ConversationViewError,
     latest_tools,
 };
-use crate::toolset::ToolsetDefinition;
+use tog_tool::ToolsetDefinition;
 
 pub struct TurnInput<'conversation> {
     conversation: ConversationView<'conversation>,

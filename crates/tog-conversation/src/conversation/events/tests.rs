@@ -10,8 +10,7 @@ use super::{
     User, UserContent,
 };
 use crate::conversation::{ConversationEvent, ConversationEventPayload, ConversationId};
-use crate::tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName};
-use crate::toolset::ToolsetDefinition;
+use tog_tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName, ToolsetDefinition};
 
 fn record(conversation_id: ConversationId, payload: ConversationEventPayload) -> ConversationEvent {
     ConversationEvent::new(conversation_id, payload)
@@ -480,7 +479,6 @@ fn an_operation_failure_round_trips_and_exposes_its_retry_guidance() {
     assert_eq!(restored, failure);
     assert_eq!(restored.category(), FailureCategory::TimedOut);
     assert!(restored.retryable());
-    assert!(!restored.execution_known());
 }
 
 #[test]

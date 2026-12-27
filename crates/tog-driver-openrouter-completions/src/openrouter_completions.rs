@@ -10,18 +10,17 @@ use reqwest::StatusCode;
 use schemars::Schema;
 use serde_json::{Map, Value, json};
 
-use tog::conversation::ConversationEvent;
-use tog::conversation::{
-    AssistantResponse, ConversationEventId, ConversationEventPayload, InvalidAssistantResponse,
-    InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest, ModelContinuation,
-    ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
-    ToolRequest, Usage, UserContent,
+use tog_conversation::{
+    AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
+    InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
+    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource,
+    ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
 };
-use tog::model_driver::{
+use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
 };
-use tog::tool::{FailureCategory, OperationFailure, ToolName};
+use tog_tool::{FailureCategory, OperationFailure, ToolName};
 
 type ResponseByteStream = BoxStream<'static, Result<Vec<u8>, OpenRouterCompletionsError>>;
 type ProviderOutputStream =
@@ -307,7 +306,7 @@ fn chat_messages(events: &[ConversationEvent]) -> Value {
     Value::Array(messages)
 }
 
-fn provider_tool(definition: &tog::tool::ToolDefinition) -> Value {
+fn provider_tool(definition: &tog_tool::ToolDefinition) -> Value {
     json!({
         "type": "function",
         "function": {

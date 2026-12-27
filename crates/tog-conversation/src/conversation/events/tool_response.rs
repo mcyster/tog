@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::ConversationEventId;
 use super::compact_json;
-use crate::tool::{InvalidOperationFailure, OperationFailure};
+use tog_tool::{InvalidOperationFailure, OperationFailure};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ToolResponse {

@@ -11,19 +11,19 @@ use schemars::json_schema;
 use serde_json::{Value, json};
 
 use super::{ConversationSession, ConversationSessionProgress, MAXIMUM_CONTINUATION_ROUNDS};
-use tog::conversation::{
+use tog_conversation::{
     AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ModelContinuation, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent,
-    ProviderId, ToolOutcome, ToolRequest, TurnOutcome, UserContent,
+    ConversationStore, ModelContinuation, ModelId, ModelOutcome, ModelResponse, ModelSource,
+    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, TurnOutcome, UserContent,
 };
-use tog::conversation_store::ConversationStore;
-use tog::model_driver::{
+use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
 };
-use tog::tool::{FailureCategory, OperationFailure, Tool, ToolDefinition, ToolName};
-use tog::toolset::{StaticToolset, Toolset};
 use tog_store_local::FileConversationStore;
+use tog_tool::{
+    FailureCategory, OperationFailure, StaticToolset, Tool, ToolDefinition, ToolName, Toolset,
+};
 use tog_tool_shell::ShellToolset;
 
 fn source() -> ModelSource {
@@ -364,7 +364,7 @@ fn observing_toolset() -> Box<dyn Toolset> {
 
 fn loaded_events(
     directory: &std::path::Path,
-    conversation_id: tog::conversation::ConversationId,
+    conversation_id: tog_conversation::ConversationId,
 ) -> Vec<ConversationEvent> {
     FileConversationStore::new(directory.to_path_buf())
         .expect("the store should reopen")

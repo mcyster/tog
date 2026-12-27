@@ -7,14 +7,14 @@ use futures_util::{StreamExt, stream};
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
-use tog::conversation::{
+use tog_conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
     ConversationEventPayload, ConversationEventPersistence, ConversationHistory, ConversationId,
     ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelSource, ProviderId,
     ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
 };
-use tog::model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
-use tog::tool::{FailureCategory, ToolDefinition, ToolName};
+use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
+use tog_tool::{FailureCategory, ToolDefinition, ToolName};
 
 use super::{
     ModelDriverEvent, OpenRouterCompletionsError, OpenRouterCompletionsModelDriver,

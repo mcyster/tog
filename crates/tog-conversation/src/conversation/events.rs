@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::conversation::ConversationId;
-use crate::toolset::ToolsetDefinition;
+use tog_tool::ToolsetDefinition;
 
 pub use automation::{Automation, InvalidAutomation};
 pub use context::{Context, InvalidContext};

@@ -5,16 +5,14 @@ use std::fmt::{Display, Formatter};
 
 use futures_util::StreamExt;
 
-use tog::conversation::{
+use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ConversationEventPersistence, ConversationId, ModelContinuation, ModelOutcome, ModelRequest,
-    ModelResponse, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User,
-    UserContent, latest_tools,
+    ConversationEventPersistence, ConversationId, ConversationStore, ModelContinuation,
+    ModelOutcome, ModelRequest, ModelResponse, ToolOutcome, ToolRequest, ToolResponse, TurnEnd,
+    TurnOutcome, TurnStart, User, UserContent, latest_tools,
 };
-use tog::conversation_store::ConversationStore;
-use tog::model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, TurnInput};
-use tog::tool::{FailureCategory, OperationFailure};
-use tog::toolset::Toolset;
+use tog_model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, TurnInput};
+use tog_tool::{FailureCategory, OperationFailure, Toolset};
 
 pub type ConversationSessionResult<T> = Result<T, Box<dyn Error>>;
 
@@ -352,7 +350,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         Ok(())
     }
 
-    fn ensure_request_reference<T: tog::conversation::ModelEvent>(
+    fn ensure_request_reference<T: tog_conversation::ModelEvent>(
         &self,
         model_event: &T,
         model_request_id: ConversationEventId,

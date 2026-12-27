@@ -12,7 +12,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use tog::tool::{FailureCategory, OperationFailure};
+use tog_tool::{FailureCategory, OperationFailure};
 
 use super::stream::{OutputStream, SPOOL_MEMORY_THRESHOLD_BYTES};
 use super::{ExecutionStatus, ShellExecutionError, ShellExecutionErrorKind, ShellExitStatus};
