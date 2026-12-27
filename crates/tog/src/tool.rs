@@ -14,21 +14,6 @@ use serde_json::Value;
 #[serde(transparent)]
 pub struct ToolName(String);
 
-/// The portable definition of a tool.
-///
-/// The serialized JSON intentionally conforms to the MCP `Tool` schema, so a
-/// native Tog tool translates to an MCP tool and back without loss. Field
-/// names follow MCP (`inputSchema`, `outputSchema`, `_meta`), and optional or
-/// unknown attributes survive round trips. Tog-specific extensions belong in
-/// namespaced `_meta` entries. Future changes must preserve this
-/// compatibility; a serialized definition must remain usable by MCP clients
-/// and servers.
-///
-/// Reference: MCP specification 2026-07-28, schema, `Tool`
-/// <https://modelcontextprotocol.io/specification/2026-07-28/schema#tool>.
-///
-/// Toolset identity, the toolset version, executable implementations, and
-/// runtime authorization stay outside this type.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ToolDefinition {
     name: ToolName,
@@ -44,11 +29,6 @@ pub struct ToolDefinition {
     extra: BTreeMap<String, Value>,
 }
 
-/// An executable capability described by a [`ToolDefinition`].
-///
-/// A tool is meaningful on its own: it can be defined, implemented, invoked,
-/// and tested without belonging to a toolset. Its definition carries the
-/// portable description used across conversation events and model drivers.
 pub trait Tool: Send + Sync {
     fn definition(&self) -> &ToolDefinition;
 

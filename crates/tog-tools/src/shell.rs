@@ -18,7 +18,6 @@ const DEFAULT_WAIT_SECONDS: u64 = 30;
 const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
 const DEFAULT_INLINE_OUTPUT_BYTES: u64 = 64 * 1024;
 
-/// Constructs the toolset of shell tools sharing one shell service.
 pub struct ShellToolset;
 
 impl ShellToolset {

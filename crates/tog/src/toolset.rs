@@ -7,26 +7,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::tool::{InvalidToolDefinition, Tool, ToolDefinition, ToolName};
 
-/// An immutable collection of tools with a derived version.
-///
-/// An individual tool is meaningful without a toolset, and a toolset is
-/// meaningful regardless of how its tools were discovered or assembled.
-/// Toolsets are constructed from individual tools (with implementation
-/// provenance) and from other toolsets; composition is part of construction.
 pub struct Toolset {
     tools: Vec<Box<dyn Tool>>,
     provenance: Vec<String>,
     definition: ToolsetDefinition,
 }
 
-/// The version of a toolset, derived from its complete definitions and
-/// available provenance. Versioning is the responsibility of the code that
-/// supplies and assembles the tools.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct ToolsetVersion(String);
 
-/// The portable description of a toolset: its version and tool definitions.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ToolsetDefinition {
     version: ToolsetVersion,

@@ -3,55 +3,15 @@ use serde_json::Value;
 
 use super::{InvalidToolDefinition, ToolDefinition, ToolName};
 
-#[test]
-fn tool_names_reject_blank_values() {
-    assert_eq!(
-        ToolName::try_new("   ".to_owned()),
-        Err(InvalidToolDefinition::EmptyToolName)
-    );
-    assert!(serde_json::from_str::<ToolName>("\"  \"").is_err());
-}
-
-#[test]
-fn tool_definitions_reject_a_blank_description() {
-    assert_eq!(
-        ToolDefinition::try_new(
-            ToolName::try_new("shell".to_owned()).expect("the tool name should be valid"),
-            Some("  ".to_owned()),
-            json_schema!({ "type": "object" }),
-            Some(json_schema!({ "type": "object" })),
-        ),
-        Err(InvalidToolDefinition::EmptyDescription)
-    );
-}
-
-#[test]
-fn a_minimal_mcp_tool_definition_deserializes() {
-    let definition: ToolDefinition = serde_json::from_value(serde_json::json!({
+fn mcp_minimal_tool_fixture() -> Value {
+    serde_json::json!({
         "name": "get_current_time",
         "inputSchema": { "type": "object", "additionalProperties": false }
-    }))
-    .expect("a minimal MCP tool should deserialize");
-
-    assert_eq!(definition.name().as_str(), "get_current_time");
-    assert_eq!(definition.description(), None);
-    assert_eq!(definition.output_schema(), None);
-    assert_eq!(
-        definition.input_schema().as_value()["type"],
-        serde_json::json!("object")
-    );
-    assert_eq!(
-        serde_json::from_value::<ToolDefinition>(
-            serde_json::to_value(&definition).expect("the minimal definition should serialize")
-        )
-        .expect("the minimal definition should round trip"),
-        definition
-    );
+    })
 }
 
-#[test]
-fn a_complete_mcp_tool_definition_survives_a_json_round_trip() {
-    let fixture = serde_json::json!({
+fn mcp_complete_tool_fixture() -> Value {
+    serde_json::json!({
         "name": "get_weather_data",
         "title": "Weather Data Retriever",
         "description": "Get current weather data for a location",
@@ -83,7 +43,75 @@ fn a_complete_mcp_tool_definition_survives_a_json_round_trip() {
             },
             "required": ["temperature", "conditions", "humidity"]
         }
-    });
+    })
+}
+
+fn mcp_extended_tool_fixture() -> Value {
+    serde_json::json!({
+        "name": "shell_execute",
+        "title": "Shell Runner",
+        "inputSchema": {
+            "type": "object",
+            "properties": { "commands": { "type": "string" } },
+            "required": ["commands"]
+        },
+        "outputSchema": { "type": "array", "items": { "type": "string" } },
+        "_meta": { "io.tog/extension": "kept" },
+        "x-future-field": { "nested": true }
+    })
+}
+
+#[test]
+fn tool_names_reject_blank_values() {
+    assert_eq!(
+        ToolName::try_new("   ".to_owned()),
+        Err(InvalidToolDefinition::EmptyToolName)
+    );
+    assert!(serde_json::from_str::<ToolName>("\"  \"").is_err());
+}
+
+#[test]
+fn tool_definitions_reject_a_blank_description() {
+    assert_eq!(
+        ToolDefinition::try_new(
+            ToolName::try_new("shell".to_owned()).expect("the tool name should be valid"),
+            Some("  ".to_owned()),
+            json_schema!({ "type": "object" }),
+            Some(json_schema!({ "type": "object" })),
+        ),
+        Err(InvalidToolDefinition::EmptyDescription)
+    );
+}
+
+#[test]
+fn a_minimal_mcp_tool_definition_deserializes() {
+    let fixture = mcp_minimal_tool_fixture();
+    let definition: ToolDefinition =
+        serde_json::from_value(fixture.clone()).expect("a minimal MCP tool should deserialize");
+
+    assert_eq!(definition.name().as_str(), "get_current_time");
+    assert_eq!(definition.description(), None);
+    assert_eq!(definition.output_schema(), None);
+    assert_eq!(
+        definition.input_schema().as_value()["type"],
+        serde_json::json!("object")
+    );
+    assert_eq!(
+        serde_json::from_value::<ToolDefinition>(
+            serde_json::to_value(&definition).expect("the minimal definition should serialize")
+        )
+        .expect("the minimal definition should round trip"),
+        definition
+    );
+    assert_eq!(
+        serde_json::to_value(&definition).expect("the minimal definition should serialize"),
+        fixture
+    );
+}
+
+#[test]
+fn a_complete_mcp_tool_definition_survives_a_json_round_trip() {
+    let fixture = mcp_complete_tool_fixture();
 
     let definition: ToolDefinition =
         serde_json::from_value(fixture.clone()).expect("the complete MCP tool should deserialize");
@@ -104,7 +132,7 @@ fn a_complete_mcp_tool_definition_survives_a_json_round_trip() {
 }
 
 #[test]
-fn a_native_tool_definition_serializes_to_the_expected_mcp_json() {
+fn a_native_tool_definition_serializes_to_mcp_conforming_json() {
     let definition = ToolDefinition::try_new(
         ToolName::try_new("shell_execute".to_owned()).expect("the tool name should be valid"),
         Some("Run a command.".to_owned()),
@@ -142,19 +170,8 @@ fn a_native_tool_definition_serializes_to_the_expected_mcp_json() {
 }
 
 #[test]
-fn optional_attributes_and_unknown_metadata_survive_round_trips() {
-    let fixture = serde_json::json!({
-        "name": "shell_execute",
-        "title": "Shell Runner",
-        "inputSchema": {
-            "type": "object",
-            "properties": { "commands": { "type": "string" } },
-            "required": ["commands"]
-        },
-        "outputSchema": { "type": "array", "items": { "type": "string" } },
-        "_meta": { "io.tog/extension": "kept" },
-        "x-future-field": { "nested": true }
-    });
+fn mcp_optional_attributes_and_unknown_metadata_survive_round_trips() {
+    let fixture = mcp_extended_tool_fixture();
 
     let definition: ToolDefinition =
         serde_json::from_value(fixture.clone()).expect("the extended MCP tool should deserialize");
@@ -173,7 +190,7 @@ fn optional_attributes_and_unknown_metadata_survive_round_trips() {
 }
 
 #[test]
-fn input_schemas_with_non_object_roots_are_rejected() {
+fn mcp_input_schema_roots_other_than_object_are_rejected() {
     for root in [
         serde_json::json!({ "type": "string" }),
         serde_json::json!({ "type": "array" }),
@@ -207,7 +224,7 @@ fn input_schemas_with_non_object_roots_are_rejected() {
 }
 
 #[test]
-fn output_schemas_accept_any_json_value_root() {
+fn mcp_output_schema_roots_accept_any_json_value() {
     let name =
         || ToolName::try_new("any_output".to_owned()).expect("the tool name should be valid");
     for root in [

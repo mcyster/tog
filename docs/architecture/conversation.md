@@ -43,10 +43,13 @@ nor provider-specific display text automatically becomes model input.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification
-2026-07-28, schema, `Tool`), so a native Tog tool and an MCP tool represent
-each other without loss. Field names match MCP (`inputSchema`, `outputSchema`,
-`_meta`), optional and unknown attributes survive round trips, and
-Tog-specific extensions use namespaced `_meta` entries. Model drivers
+2026-07-28, schema, `Tool`
+[modelcontextprotocol.io/specification/2026-07-28/schema#tool](https://modelcontextprotocol.io/specification/2026-07-28/schema#tool)),
+so a native Tog tool and an MCP tool represent each other without loss. Field
+names match MCP (`inputSchema`, `outputSchema`, `_meta`), optional and unknown
+attributes survive round trips, and Tog-specific extensions use namespaced
+`_meta` entries. Contract tests guard this compatibility with independently
+authored MCP JSON fixtures. Model drivers
 translate this shape into provider-specific representations. Toolset
 identity, toolset versions, executable implementations, and runtime
 authorization stay outside `ToolDefinition`.

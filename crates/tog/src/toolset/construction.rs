@@ -8,10 +8,6 @@ use super::{InvalidToolset, Toolset, ToolsetDefinition, ToolsetVersion};
 use crate::tool::Tool;
 
 impl Toolset {
-    /// Constructs a toolset from individual tools and the implementation
-    /// provenance of the code supplying them. Tool names must be unique,
-    /// definitions must be valid, and the version is derived deterministically
-    /// from the complete definitions and provenance.
     pub fn try_new(
         tools: Vec<Box<dyn Tool>>,
         provenance: Vec<String>,
@@ -33,9 +29,6 @@ impl Toolset {
         })
     }
 
-    /// Combines toolsets into one, preserving the constituent provenance.
-    /// Duplicate names and invalid definitions are rejected, and the combined
-    /// version derives from the combined definitions and provenance.
     pub fn try_combine(toolsets: Vec<Toolset>) -> Result<Self, InvalidToolset> {
         let mut tools = Vec::new();
         let mut provenance = Vec::new();
