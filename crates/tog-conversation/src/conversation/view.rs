@@ -9,27 +9,17 @@ use crate::conversation::events::{
 };
 use tog_tool::ToolsetDefinition;
 
-/// A conversation viewed at one point in its history.
-///
-/// A view owns a bounded event history: either the whole conversation or the
-/// events through an inclusive boundary event. Every view method interprets
-/// that same history, so the conversation domain owns how its history is read.
 pub struct ConversationView<'a> {
     events: &'a [ConversationEvent],
 }
 
 impl<'a> ConversationView<'a> {
-    /// A view of the whole conversation history.
     pub fn latest(conversation: &'a dyn Conversation) -> Self {
         Self {
             events: conversation.events(),
         }
     }
 
-    /// A view through an inclusive boundary event.
-    ///
-    /// The boundary must reference a committed event in the conversation;
-    /// otherwise the view cannot be constructed.
     pub fn through(
         conversation: &'a dyn Conversation,
         boundary: ConversationEventId,
