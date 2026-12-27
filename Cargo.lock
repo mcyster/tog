@@ -1500,33 +1500,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
-name = "tog"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "schemars",
- "serde",
- "serde_json",
- "sha2",
- "time",
- "uuid",
-]
-
-[[package]]
 name = "tog-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
  "infer",
  "serde_json",
- "tog",
  "tog-context",
+ "tog-conversation",
  "tog-driver-gemini-interactions",
  "tog-driver-openai",
  "tog-driver-openrouter-completions",
  "tog-driver-openrouter-responses",
  "tog-engine",
+ "tog-model-driver",
  "tog-store-local",
+ "tog-tool",
  "tog-tool-shell",
  "tokio",
  "uuid",
@@ -1537,6 +1526,18 @@ name = "tog-context"
 version = "0.1.0"
 
 [[package]]
+name = "tog-conversation"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "time",
+ "tog-tool",
+ "uuid",
+]
+
+[[package]]
 name = "tog-driver-gemini-interactions"
 version = "0.1.0"
 dependencies = [
@@ -1544,7 +1545,9 @@ dependencies = [
  "reqwest",
  "schemars",
  "serde_json",
- "tog",
+ "tog-conversation",
+ "tog-model-driver",
+ "tog-tool",
  "tokio",
 ]
 
@@ -1556,7 +1559,9 @@ dependencies = [
  "reqwest",
  "schemars",
  "serde_json",
- "tog",
+ "tog-conversation",
+ "tog-model-driver",
+ "tog-tool",
  "tokio",
 ]
 
@@ -1568,7 +1573,9 @@ dependencies = [
  "reqwest",
  "schemars",
  "serde_json",
- "tog",
+ "tog-conversation",
+ "tog-model-driver",
+ "tog-tool",
  "tokio",
 ]
 
@@ -1580,7 +1587,9 @@ dependencies = [
  "reqwest",
  "schemars",
  "serde_json",
- "tog",
+ "tog-conversation",
+ "tog-model-driver",
+ "tog-tool",
  "tokio",
 ]
 
@@ -1591,11 +1600,22 @@ dependencies = [
  "futures-util",
  "schemars",
  "serde_json",
- "tog",
+ "tog-conversation",
+ "tog-model-driver",
  "tog-store-local",
+ "tog-tool",
  "tog-tool-shell",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "tog-model-driver"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "tog-conversation",
+ "tog-tool",
 ]
 
 [[package]]
@@ -1607,8 +1627,20 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
- "tog",
+ "tog-conversation",
+ "tog-tool",
  "uuid",
+]
+
+[[package]]
+name = "tog-tool"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1621,7 +1653,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "tog",
+ "tog-tool",
  "tokio",
  "uuid",
 ]

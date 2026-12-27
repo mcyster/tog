@@ -4,7 +4,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use tog::asset_store::{Asset, AssetId, AssetStoreError, MimeType};
+use tog_conversation::{Asset, AssetId, AssetStoreError, MimeType};
 
 use crate::private_directory;
 

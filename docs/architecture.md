@@ -33,37 +33,57 @@ Portable conversation meaning must not depend on another provider's protocol.
 
 ## Workspace organization
 
-Start with the contract in [`tog`](../crates/tog/src/lib.rs) to understand
-what an implementation must provide. Start with the application to see which
-implementations run together.
+Start with the three foundation crates to understand what an implementation
+must provide. Start with the application to see which implementations run
+together.
 
-| Role | Crate | Responsibility |
-| --- | --- | --- |
-| Foundation | `tog` | Defines conversations, events, assets, tools and toolsets. Owns the model driver and storage contracts. |
-| Runtime | `tog-context` | Resolves the environment available to the application. |
-| Runtime | `tog-engine` | Runs conversations, invokes models, dispatches tool calls and records outcomes. |
-| Application | `tog-cli` | Handles command-line interaction and selects the driver, stores and tools. |
+| Role | Crate | Responsibility | Depends on |
+| --- | --- | --- | --- |
+| Foundation | `tog-tool` | Defines a tool and its portable description, and a toolset as a versioned collection of tools. | — |
+| Foundation | `tog-conversation` | Defines the conversation, its events, and the storage contracts that preserve it: conversations, stores, and assets. | `tog-tool` |
+| Foundation | `tog-model-driver` | Defines the contract through which a model participates in a conversation, with its input, output, and error types. | `tog-conversation`, `tog-tool` |
+| Runtime | `tog-context` | Resolves the environment available to the application. | — |
+| Runtime | `tog-engine` | Runs conversations, invokes models, dispatches tool calls and records outcomes. | `tog-conversation`, `tog-model-driver`, `tog-tool` |
+| Application | `tog-cli` | Handles command-line interaction and selects the driver, stores and tools. | runtime and foundation crates |
+
+The boundaries exist so each concept stays independent of the others' machines:
+
+- A tool needs no conversation, model driver, or execution environment. A
+  developer implements a tool against `tog-tool` alone.
+- A conversation records meaning, including tool definitions, without
+  executing tools or invoking models. Conversation events can reference tool
+  definitions, so `tog-conversation` depends on `tog-tool` and nothing else in
+  this workspace. Assets can exist independently of conversations, but a
+  conversation that references an asset cannot be reconstructed without it;
+  asset identity and persistence are therefore part of the conversation
+  architecture.
+- A model driver translates bounded conversation input into provider output.
+  It depends on the conversation it reads and the tool definitions it
+  presents, never on an execution engine.
+
+Cargo enforces these dependencies. Dependencies point toward contracts:
+integrations depend on the foundation crates, never the reverse.
 
 ### Implementation crates
 
 Each integration keeps its dependencies and implementation details in its own
 crate. A tool family can share services and state within that crate.
 
-| Crate family | Contract in `tog` | Example |
+| Crate family | Contract | Example |
 | --- | --- | --- |
-| `tog-driver-*` | `model_driver::ModelDriver` | `tog-driver-openai` |
-| `tog-tool-*` | `tool::Tool` | `tog-tool-shell` |
-| `tog-store-*` | `conversation_store::ConversationStore` and `asset_store::AssetStore` | `tog-store-local` |
+| `tog-driver-*` | `tog_model_driver::ModelDriver` | `tog-driver-openai` |
+| `tog-tool-*` | `tog_tool::Tool` | `tog-tool-shell` |
+| `tog-store-*` | `tog_conversation::ConversationStore` and `tog_conversation::AssetStore` | `tog-store-local` |
 
 ### How the CLI runs a conversation
 
 The CLI selects a driver and local storage. It builds a shell toolset and
-passes it to the engine through the `Toolset` contract. `ConversationSession`
-retains the executable toolset across model invocations. The conversation
-records its portable `ToolsetDefinition` so the driver can present the tools
-to the model. The engine executes requested tools sequentially against the
-retained toolset and depends only on the contract, never on a concrete
-toolset implementation.
+passes it to the engine through the `tog_tool::Toolset` contract.
+`ConversationSession` retains the executable toolset across model invocations.
+The conversation records its portable `ToolsetDefinition` so the driver can
+present the tools to the model. The engine executes requested tools
+sequentially against the retained toolset and depends only on the contract,
+never on a concrete toolset implementation.
 
 The context/session model must not be inferred from the existing
 `ConversationSession` name. Daemon scheduling, automatic recovery and retries,

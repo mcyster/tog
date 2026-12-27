@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use super::{ASSETS_DIRECTORY_NAME, FileAssetStore};
-use tog::asset_store::{
+use tog_conversation::{
     Asset, AssetId, AssetStore, AssetStoreError, AssetStoreLoadError, MimeType,
 };
 

@@ -9,7 +9,7 @@ mod staged_asset;
 #[cfg(test)]
 mod tests;
 
-use tog::asset_store::{
+use tog_conversation::{
     Asset, AssetId, AssetStore, AssetStoreError, AssetStoreLoadError, MimeType,
 };
 

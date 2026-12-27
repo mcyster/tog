@@ -7,12 +7,12 @@ use super::super::tests::{
     conversation_event, reasoning_event, source, tool_definition, turn_and_request, user_event,
 };
 use super::responses_input;
-use tog::conversation::{
+use tog_conversation::{
     AssistantResponse, ConversationEventPayload, ConversationHistory, ConversationId, ModelData,
     ModelId, ModelRequest, ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse,
     TurnStart,
 };
-use tog::tool::ToolName;
+use tog_tool::ToolName;
 
 #[test]
 fn responses_input_projects_canonical_events_in_order() {

@@ -4,15 +4,14 @@ A tool can be available throughout a conversation and still require approval
 for a particular call. Listing a tool never grants permission to execute it.
 The surface that receives the request owns that decision at runtime.
 
-The initial toolset design is implemented. The `tog` crate organizes tools into two sibling
-modules. `tog::toolset` depends on `tog::tool`. Neither depends on conversations
-or model drivers.
-`tog::tool` holds an individual tool, its MCP-conforming
-`ToolDefinition`, `ToolName`, and the failure type a tool returns; `tog::toolset`
+The initial toolset design is implemented. The `tog-tool` crate defines tools
+and toolsets. It holds an individual tool, its MCP-conforming
+`ToolDefinition`, `ToolName`, and the failure type a tool returns; it also
 holds the `Toolset` contract, the concrete `StaticToolset`, the portable
-`ToolsetDefinition`, and construction and composition. Stored conversations
-are not migrated and no compatibility code exists for the old tool APIs or
-event formats.
+`ToolsetDefinition`, and construction and composition. The crate has no
+dependencies on conversations or model drivers. Stored conversations are not
+migrated and no compatibility code exists for the old tool APIs or event
+formats.
 
 Two refinements were agreed after this plan was merged and are implemented:
 the toolset version derives deterministically from the complete tool
@@ -116,11 +115,11 @@ them from model input by default. Replay requires no discovery or execution.
 
 ## Implemented modules
 
-Two sibling modules in the `tog` crate. This Rust sketch omits async and
+Two sibling modules in the `tog-tool` crate. This Rust sketch omits async and
 ownership details.
 
 ```rust
-// tog::tool — an individual tool and its portable description.
+// tog_tool::tool — an individual tool and its portable description.
 pub struct ToolName(String);
 
 pub struct ToolDefinition { name, input_schema, output_schema, description, _meta, ... }
@@ -130,7 +129,7 @@ pub trait Tool: Send + Sync {
     fn execute(&self, arguments: Value) -> Result<Value, OperationFailure>;
 }
 
-// tog::toolset — the contract, its concrete implementation, and the portable description.
+// tog_tool::toolset — the contract, its concrete implementation, and the portable description.
 pub trait Toolset: Send + Sync {
     fn definition(&self) -> &ToolsetDefinition;
     fn get(&self, name: &ToolName) -> Option<&dyn Tool>;
@@ -177,13 +176,12 @@ let result = tool.execute(arguments).await;
 
 Implemented in one change:
 
-1. Introduced `tog::tool` and `tog::toolset` as sibling modules within the
-   `tog` crate. `tool` holds `ToolName`, the MCP-conforming `ToolDefinition`,
-   the executable `Tool` trait, and the `OperationFailure` type; `toolset`
-   holds the `Toolset` contract, the concrete `StaticToolset`,
-   `ToolsetDefinition`, `ToolsetVersion`, construction, and composition.
-   Neither module depends on conversations, model drivers, or execution
-   orchestration.
+1. Introduced `tool` and `toolset` as sibling modules within the `tog-tool`
+   crate. `tool` holds `ToolName`, the MCP-conforming `ToolDefinition`, the
+   executable `Tool` trait, and the `OperationFailure` type; `toolset` holds
+   the `Toolset` contract, the concrete `StaticToolset`, `ToolsetDefinition`,
+   `ToolsetVersion`, construction, and composition. The crate does not depend
+   on conversations, model drivers, or execution orchestration.
 2. Removed `ToolProvider` and `CompositeToolProvider`. Toolsets are constructed
    from individual tools and from other concrete toolsets; concrete
    implementations construct their own toolsets (`ShellToolset` builds the

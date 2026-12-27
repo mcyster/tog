@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::conversation::events::ConversationEventId;
-use crate::tool::ToolName;
+use tog_tool::ToolName;
 
 use super::{InvalidModelData, ModelData};
 

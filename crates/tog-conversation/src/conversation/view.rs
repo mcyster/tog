@@ -7,7 +7,7 @@ use crate::conversation::Context;
 use crate::conversation::events::{
     ConversationEvent, ConversationEventId, ConversationEventPayload,
 };
-use crate::toolset::ToolsetDefinition;
+use tog_tool::ToolsetDefinition;
 
 pub struct ConversationView<'conversation> {
     conversation: &'conversation dyn Conversation,

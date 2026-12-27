@@ -4,7 +4,7 @@ use std::fmt::{Display, Formatter};
 use serde::{Deserialize, Serialize};
 
 use super::ConversationEventId;
-use crate::tool::{InvalidOperationFailure, OperationFailure};
+use tog_tool::{InvalidOperationFailure, OperationFailure};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct TurnEnd {

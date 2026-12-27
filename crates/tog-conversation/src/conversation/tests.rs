@@ -13,8 +13,7 @@ use crate::conversation::{
     ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome,
     TurnStart, User, UserContent,
 };
-use crate::tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName};
-use crate::toolset::ToolsetDefinition;
+use tog_tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName, ToolsetDefinition};
 
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
@@ -618,5 +617,4 @@ fn an_operation_failure_round_trips_category_message_and_details() {
     );
     assert_eq!(restored.details(), Some(&json!({ "timeout_seconds": 1 })));
     assert!(restored.retryable());
-    assert!(!restored.execution_known());
 }

@@ -3,7 +3,7 @@ mod command_line;
 use std::process::ExitCode;
 
 use command_line::{CommandLine, CommandOutcome};
-use tog::conversation::TurnOutcome;
+use tog_conversation::TurnOutcome;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {

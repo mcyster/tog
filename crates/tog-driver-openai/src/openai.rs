@@ -11,18 +11,17 @@ use reqwest::StatusCode;
 use schemars::Schema;
 use serde_json::{Map, Value, json};
 
-use tog::conversation::ConversationEvent;
-use tog::conversation::{
-    AssistantResponse, ConversationEventId, ConversationEventPayload, InvalidAssistantResponse,
-    InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest, ModelContinuation,
-    ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
-    ToolRequest, Usage, UserContent,
+use tog_conversation::{
+    AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
+    InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
+    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource,
+    ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
 };
-use tog::model_driver::{
+use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
 };
-use tog::tool::{FailureCategory, OperationFailure, ToolName};
+use tog_tool::{FailureCategory, OperationFailure, ToolName};
 
 type ResponseByteStream = BoxStream<'static, Result<Vec<u8>, OpenAiError>>;
 type ProviderOutputStream = BoxStream<'static, Result<ModelDriverEvent, OpenAiError>>;
@@ -254,7 +253,7 @@ fn semantic_input(events: &[ConversationEvent]) -> Value {
     Value::Array(input)
 }
 
-fn provider_tool(definition: &tog::tool::ToolDefinition) -> Value {
+fn provider_tool(definition: &tog_tool::ToolDefinition) -> Value {
     json!({
         "type": "function",
         "name": definition.name().as_str(),
@@ -311,7 +310,7 @@ fn provider_tool_request_input(
 }
 
 fn provider_tool_response_input(
-    response: &tog::conversation::ToolResponse,
+    response: &tog_conversation::ToolResponse,
     provider_call_ids: &HashMap<ConversationEventId, String>,
 ) -> Value {
     let call_id = provider_call_ids
