@@ -244,6 +244,25 @@ fn a_conversation_without_a_toolset_declaration_has_no_tools() {
 }
 
 #[test]
+fn a_view_through_a_boundary_bounds_events_and_tools() {
+    let conversation_id = ConversationId::new();
+    let first_tools = toolset_event(conversation_id, vec![tool_definition("first")]);
+    let boundary = first_tools.id();
+    let conversation = ConversationHistory::from_events(vec![
+        first_tools,
+        toolset_event(conversation_id, vec![tool_definition("second")]),
+        user_event(conversation_id, "hello"),
+    ])
+    .expect("the conversation should be valid");
+
+    let bounded = ConversationView::through(&conversation, boundary)
+        .expect("the boundary event should exist");
+    assert_eq!(bounded.events().len(), 1);
+    let tools = bounded.tools().expect("the tools should be declared");
+    assert_eq!(tools.tools()[0].name().as_str(), "first");
+}
+
+#[test]
 fn a_view_through_an_unknown_boundary_is_rejected() {
     let conversation_id = ConversationId::new();
     let conversation = ConversationHistory::from_events(vec![user_event(conversation_id, "hello")])
