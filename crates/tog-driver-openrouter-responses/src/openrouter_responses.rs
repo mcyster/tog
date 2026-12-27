@@ -11,7 +11,7 @@ use reqwest::Client;
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
-use tog_conversation::{ModelId, ModelOutcome, ModelSource, ProviderId};
+use tog_conversation::{Instruction, ModelId, ModelOutcome, ModelSource, ProviderId};
 use tog_model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
 use tog_tool::{FailureCategory, OperationFailure};
 
@@ -49,6 +49,24 @@ impl Display for OpenRouterResponsesError {
 }
 
 impl std::error::Error for OpenRouterResponsesError {}
+
+fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
+    if instructions.is_empty() {
+        return None;
+    }
+    let rendered = instructions
+        .iter()
+        .map(|instruction| {
+            if instruction.source().is_empty() {
+                instruction.content().to_owned()
+            } else {
+                format!("[{}]\n{}", instruction.source(), instruction.content())
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some(rendered)
+}
 
 pub struct OpenRouterResponsesModelDriver {
     http_client: Client,
@@ -100,6 +118,16 @@ impl ModelDriver for OpenRouterResponsesModelDriver {
             "input".to_owned(),
             input::responses_input(events, &self.source),
         );
+        let instructions = match input.instructions() {
+            Ok(instructions) => instructions,
+            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
+        };
+        if let Some(rendered_instructions) = render_instructions(&instructions) {
+            request_body.insert(
+                "instructions".to_owned(),
+                Value::String(rendered_instructions),
+            );
+        }
         let provider_tools = match input.tools() {
             Ok(toolset_definition) => toolset_definition
                 .map(|toolset_definition| {

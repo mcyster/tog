@@ -9,8 +9,9 @@ use serde_json::{Map, Value};
 use super::{GeminiInteractionsModelDriver, PROVIDER_PAYLOAD_VERSION, THOUGHT_EVENT_TYPE};
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ConversationEventPersistence, ConversationHistory, ConversationId, ModelId, ModelOutcome,
-    ModelRequest, ModelSource, ModelSpecificEvent, ProviderId, TurnStart, User, UserContent,
+    ConversationEventPersistence, ConversationHistory, ConversationId, Instruction, InstructionId,
+    InstructionUnset, ModelId, ModelOutcome, ModelRequest, ModelSource, ModelSpecificEvent,
+    ProviderId, TurnStart, User, UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
 use tog_tool::{ToolDefinition, ToolName};
@@ -247,6 +248,78 @@ async fn invoke_streams_unpersisted_progress_then_the_completed_output_and_usage
         Some(15)
     );
     assert!(model_events.next().await.is_none());
+    server.join().expect("the mock server should stop");
+}
+
+#[tokio::test]
+async fn invoke_supplies_the_effective_instructions_to_the_provider() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("the mock server should bind");
+    let address = listener
+        .local_addr()
+        .expect("the mock server address should be available");
+    let server = thread::spawn(move || {
+        let (mut connection, _) = listener.accept().expect("the mock server should accept");
+        let (request, _) = read_request(&connection);
+        assert_eq!(
+            request["system_instruction"], "[cli]\nBe concise.",
+            "the interaction request must carry the ordered, source-labeled instructions"
+        );
+        let response_body = concat!(
+            "event: step.start\ndata: {\"index\":0,\"step\":{\"type\":\"model_output\"},\"event_type\":\"step.start\"}\n\n",
+            "event: step.delta\ndata: {\"index\":0,\"delta\":{\"type\":\"text\",\"text\":\"Answer\"},\"event_type\":\"step.delta\"}\n\n",
+            "event: step.stop\ndata: {\"index\":0,\"event_type\":\"step.stop\"}\n\n",
+            "event: interaction.completed\ndata: {\"interaction\":{\"id\":\"v1_1\",\"status\":\"completed\",\"usage\":{\"total_input_tokens\":10,\"total_output_tokens\":5,\"total_tokens\":15}},\"event_type\":\"interaction.completed\"}\n\n",
+            "event: done\ndata: [DONE]\n\n"
+        );
+        write!(
+            connection,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
+            response_body.len()
+        )
+        .expect("the mock response should write");
+    });
+    let driver = mock_driver(address);
+
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        conversation_event(
+            conversation_id,
+            ConversationEventPayload::InstructionSet(
+                Instruction::try_new(
+                    InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+                    "cli".to_owned(),
+                    "Be concise.".to_owned(),
+                )
+                .expect("the instruction should be valid"),
+            ),
+        ),
+        conversation_event(
+            conversation_id,
+            ConversationEventPayload::InstructionUnset(InstructionUnset::new(
+                InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+            )),
+        ),
+        conversation_event(
+            conversation_id,
+            ConversationEventPayload::InstructionSet(
+                Instruction::try_new(
+                    InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+                    "cli".to_owned(),
+                    "Be concise.".to_owned(),
+                )
+                .expect("the instruction should be valid"),
+            ),
+        ),
+    ])
+    .expect("the conversation should be valid");
+
+    let mut model_events = driver
+        .invoke(driver_request(&conversation))
+        .await
+        .expect("the invocation should establish its stream");
+    while let Some(batch) = model_events.next().await {
+        batch.expect("the batch should be valid");
+    }
     server.join().expect("the mock server should stop");
 }
 

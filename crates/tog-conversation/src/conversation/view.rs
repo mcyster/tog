@@ -5,7 +5,7 @@ use std::fmt::{Display, Formatter};
 use super::Conversation;
 use crate::conversation::Context;
 use crate::conversation::events::{
-    ConversationEvent, ConversationEventId, ConversationEventPayload,
+    ConversationEvent, ConversationEventId, ConversationEventPayload, Instruction,
 };
 use tog_tool::ToolsetDefinition;
 
@@ -38,6 +38,10 @@ impl<'conversation> ConversationView<'conversation> {
         latest_tools(self.events())
     }
 
+    pub fn instructions(&'conversation self) -> Vec<&'conversation Instruction> {
+        effective_instructions(self.events())
+    }
+
     #[allow(dead_code)]
     pub(crate) fn effective_contexts(
         &'conversation self,
@@ -57,6 +61,29 @@ pub fn latest_tools(events: &[ConversationEvent]) -> Option<&ToolsetDefinition> 
         ConversationEventPayload::Tools(toolset_definition) => Some(toolset_definition),
         _ => None,
     })
+}
+
+pub fn effective_instructions(events: &[ConversationEvent]) -> Vec<&Instruction> {
+    let mut effective: Vec<&Instruction> = Vec::new();
+    for event in events {
+        match event.payload() {
+            ConversationEventPayload::InstructionSet(instruction) => {
+                if let Some(existing) = effective
+                    .iter_mut()
+                    .find(|existing| existing.id() == instruction.id())
+                {
+                    *existing = instruction;
+                } else {
+                    effective.push(instruction);
+                }
+            }
+            ConversationEventPayload::InstructionUnset(unset) => {
+                effective.retain(|instruction| instruction.id() != unset.id());
+            }
+            _ => {}
+        }
+    }
+    effective
 }
 
 #[derive(Debug, Eq, PartialEq)]

@@ -6,12 +6,13 @@ use serde_json::json;
 use super::history::InvalidConversation;
 use super::{
     Conversation, ConversationHistory, ConversationId, ConversationView, ConversationViewError,
+    effective_instructions,
 };
 use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome,
-    TurnStart, User, UserContent,
+    Instruction, InstructionId, InstructionUnset, ModelContinuation, ModelId, ModelOutcome,
+    ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome,
+    ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
 use tog_tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName, ToolsetDefinition};
 
@@ -45,6 +46,36 @@ fn toolset_event(conversation_id: ConversationId, tools: Vec<ToolDefinition>) ->
     record(
         conversation_id,
         ConversationEventPayload::Tools(toolset_definition),
+    )
+}
+
+fn instruction(id: &str, source: &str, content: &str) -> Instruction {
+    Instruction::try_new(
+        InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
+        source.to_owned(),
+        content.to_owned(),
+    )
+    .expect("the instruction should be valid")
+}
+
+fn instruction_set_event(
+    conversation_id: ConversationId,
+    id: &str,
+    source: &str,
+    content: &str,
+) -> ConversationEvent {
+    record(
+        conversation_id,
+        ConversationEventPayload::InstructionSet(instruction(id, source, content)),
+    )
+}
+
+fn instruction_unset_event(conversation_id: ConversationId, id: &str) -> ConversationEvent {
+    record(
+        conversation_id,
+        ConversationEventPayload::InstructionUnset(InstructionUnset::new(
+            InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
+        )),
     )
 }
 
@@ -224,6 +255,140 @@ fn events_through_returns_a_typed_error_for_an_unknown_boundary() {
     assert_eq!(
         view.events_through(boundary),
         Err(ConversationViewError(boundary))
+    );
+}
+
+#[test]
+fn effective_instructions_preserve_their_first_set_order() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+        instruction_set_event(conversation_id, "gamma", "cli", "Third."),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::new(&conversation);
+    let identities = view
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(identities, vec!["alpha", "beta", "gamma"]);
+}
+
+#[test]
+fn setting_an_existing_instruction_replaces_it_in_place() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+        instruction_set_event(conversation_id, "alpha", "file:AGENTS.md", "Revised."),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::new(&conversation);
+    let effective = view
+        .instructions()
+        .into_iter()
+        .map(|instruction| {
+            (
+                instruction.id().as_str(),
+                instruction.source(),
+                instruction.content(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        effective,
+        vec![
+            ("alpha", "file:AGENTS.md", "Revised."),
+            ("beta", "cli", "Second."),
+        ],
+        "replacing an instruction must keep its position"
+    );
+}
+
+#[test]
+fn unsetting_an_instruction_removes_it_from_the_effective_collection() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+        instruction_unset_event(conversation_id, "alpha"),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::new(&conversation);
+    let identities = view
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(identities, vec!["beta"]);
+}
+
+#[test]
+fn unsetting_an_absent_instruction_is_a_no_op() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_unset_event(conversation_id, "absent"),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::new(&conversation);
+    let identities = view
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(identities, vec!["alpha"]);
+}
+
+#[test]
+fn re_setting_an_unset_instruction_reappends_it_at_the_end() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+        instruction_unset_event(conversation_id, "alpha"),
+        instruction_set_event(conversation_id, "alpha", "cli", "Back."),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::new(&conversation);
+    let identities = view
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(identities, vec!["beta", "alpha"]);
+}
+
+#[test]
+fn effective_instructions_respect_the_event_boundary() {
+    let conversation_id = ConversationId::new();
+    let first_set = instruction_set_event(conversation_id, "alpha", "cli", "First.");
+    let boundary = first_set.id();
+    let conversation = ConversationHistory::from_events(vec![
+        first_set,
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::new(&conversation);
+    let bounded = view
+        .events_through(boundary)
+        .expect("the boundary event should exist");
+    let identities = effective_instructions(bounded)
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        identities,
+        vec!["alpha"],
+        "instructions must respect the view's event boundary"
     );
 }
 

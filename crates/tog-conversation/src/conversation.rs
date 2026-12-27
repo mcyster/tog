@@ -7,8 +7,9 @@ mod view;
 
 pub use events::{
     AssistantResponse, Automation, Context, ConversationEvent, ConversationEventId,
-    ConversationEventPayload, ConversationEventPersistence, InvalidAssistantResponse,
-    InvalidAutomation, InvalidContext, InvalidConversationEvent, InvalidConversationEventId,
+    ConversationEventPayload, ConversationEventPersistence, Instruction, InstructionId,
+    InstructionUnset, InvalidAssistantResponse, InvalidAutomation, InvalidContext,
+    InvalidConversationEvent, InvalidConversationEventId, InvalidInstruction, InvalidInstructionId,
     InvalidModelData, InvalidModelId, InvalidModelRequest, InvalidModelResponse,
     InvalidModelSpecificEvent, InvalidProviderId, InvalidToolOutcome, InvalidToolRequest,
     InvalidTurnOutcome, InvalidUsage, InvalidUser, ModelContinuation, ModelData, ModelEvent,
@@ -18,7 +19,7 @@ pub use events::{
 };
 pub use history::{ConversationHistory, InvalidConversation};
 pub use id::{ConversationId, InvalidConversationId};
-pub use view::{ConversationView, ConversationViewError, latest_tools};
+pub use view::{ConversationView, ConversationViewError, effective_instructions, latest_tools};
 
 pub trait Conversation {
     fn id(&self) -> ConversationId;

@@ -11,7 +11,7 @@ use reqwest::Client;
 use reqwest::StatusCode;
 use serde_json::{Map, Value};
 
-use tog_conversation::{ModelId, ModelOutcome, ModelSource, ProviderId};
+use tog_conversation::{Instruction, ModelId, ModelOutcome, ModelSource, ProviderId};
 use tog_model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
 use tog_tool::{FailureCategory, OperationFailure};
 
@@ -49,6 +49,24 @@ impl Display for GeminiInteractionsError {
 }
 
 impl std::error::Error for GeminiInteractionsError {}
+
+fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
+    if instructions.is_empty() {
+        return None;
+    }
+    let rendered = instructions
+        .iter()
+        .map(|instruction| {
+            if instruction.source().is_empty() {
+                instruction.content().to_owned()
+            } else {
+                format!("[{}]\n{}", instruction.source(), instruction.content())
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some(rendered)
+}
 
 pub struct GeminiInteractionsModelDriver {
     http_client: Client,
@@ -100,6 +118,16 @@ impl ModelDriver for GeminiInteractionsModelDriver {
             "input".to_owned(),
             input::interactions_input(events, &self.source),
         );
+        let instructions = match input.instructions() {
+            Ok(instructions) => instructions,
+            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
+        };
+        if let Some(rendered_instructions) = render_instructions(&instructions) {
+            request_body.insert(
+                "system_instruction".to_owned(),
+                Value::String(rendered_instructions),
+            );
+        }
         request_body.insert("stream".to_owned(), Value::Bool(true));
         request_body.insert("store".to_owned(), Value::Bool(false));
         let provider_tools = match input.tools() {

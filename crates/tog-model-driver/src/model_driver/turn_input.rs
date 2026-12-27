@@ -1,6 +1,6 @@
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationView, ConversationViewError,
-    latest_tools,
+    Instruction, effective_instructions, latest_tools,
 };
 use tog_tool::ToolsetDefinition;
 
@@ -29,6 +29,10 @@ impl<'conversation> TurnInput<'conversation> {
 
     pub fn tools(&self) -> Result<Option<&ToolsetDefinition>, ConversationViewError> {
         Ok(latest_tools(self.events()?))
+    }
+
+    pub fn instructions(&self) -> Result<Vec<&Instruction>, ConversationViewError> {
+        Ok(effective_instructions(self.events()?))
     }
 
     pub fn model_request_id(&self) -> ConversationEventId {

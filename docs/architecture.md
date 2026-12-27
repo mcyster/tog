@@ -12,7 +12,7 @@ boundaries and future changes.
 
 | Concept | Responsibility |
 | --- | --- |
-| Conversation | Immutable, ordered events and their meaning; shared references, context, and recorded toolset definitions |
+| Conversation | Immutable, ordered events and their meaning; shared references, context, instructions, and recorded toolset definitions |
 | Tools | A tool describes and executes one capability. A `Toolset` is the contract for a collection of available capabilities; `ToolsetDefinition` owns the collection's validity and version, derived from the tool definitions. |
 | Model driver | Translate bounded conversation input and provider output; preserve portable meaning alongside provider-specific state |
 | Execution | Commit requests, invoke models, execute tools, and record call and turn outcomes |
