@@ -80,7 +80,7 @@ impl Instruction {
     ) -> Result<Self, InvalidInstruction> {
         let instruction = Self {
             id,
-            source,
+            source: source.trim().to_owned(),
             content,
         };
         instruction.ensure_valid()?;
@@ -104,6 +104,9 @@ impl Instruction {
     }
 
     pub(crate) fn ensure_valid(&self) -> Result<(), InvalidInstruction> {
+        if self.source.trim().is_empty() {
+            return Err(InvalidInstruction::EmptySource);
+        }
         if self.content.trim().is_empty() {
             return Err(InvalidInstruction::EmptyContent);
         }
@@ -113,12 +116,14 @@ impl Instruction {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum InvalidInstruction {
+    EmptySource,
     EmptyContent,
 }
 
 impl Display for InvalidInstruction {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::EmptySource => write!(formatter, "instruction source must not be empty"),
             Self::EmptyContent => write!(formatter, "instruction content must not be empty"),
         }
     }

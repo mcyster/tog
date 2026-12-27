@@ -912,9 +912,44 @@ fn an_instruction_round_trips_identity_source_and_content() {
 }
 
 #[test]
-fn an_instruction_keeps_an_empty_source() {
-    let instruction = instruction("style", "", "Be concise.");
-    assert_eq!(instruction.source(), "");
+fn an_instruction_rejects_an_empty_source() {
+    assert_eq!(
+        Instruction::try_new(
+            InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+            String::new(),
+            "Be concise.".to_owned(),
+        ),
+        Err(InvalidInstruction::EmptySource)
+    );
+    assert_eq!(
+        Instruction::try_new(
+            InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+            "   ".to_owned(),
+            "Be concise.".to_owned(),
+        ),
+        Err(InvalidInstruction::EmptySource)
+    );
+}
+
+#[test]
+fn an_instruction_source_normalizes_surrounding_whitespace() {
+    let instruction = instruction("style", "  cli  ", "Be concise.");
+    assert_eq!(instruction.source(), "cli");
+}
+
+#[test]
+fn a_deserialized_instruction_with_an_empty_source_is_rejected() {
+    let restored: Instruction = serde_json::from_value(json!({
+        "instruction_id": "style",
+        "source": "   ",
+        "content": "Be concise."
+    }))
+    .expect("derived deserialization should construct the instruction");
+
+    assert_eq!(
+        restored.ensure_valid(),
+        Err(InvalidInstruction::EmptySource)
+    );
 }
 
 #[test]

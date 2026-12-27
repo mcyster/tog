@@ -50,7 +50,8 @@ typed values that consumers interpret when applicable. Neither a context value
 nor provider-specific display text automatically becomes model input.
 
 `Instructions` record durable model-visible guidance. An `Instruction` carries
-an identity, a source recording where it came from, and content. Setting an
+an identity, a mandatory non-empty source recording where it came from, and
+content. Setting an
 instruction appends an `InstructionSet` event; unsetting it appends an
 `InstructionUnset` event carrying the identity. The effective set is derived by
 replaying events in order: an `InstructionSet` for a new identity appends an

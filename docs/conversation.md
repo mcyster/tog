@@ -279,9 +279,10 @@ events are appended atomically.
 ### Instructions
 
 `Instruction` records durable, model-visible guidance. It carries a typed
-identity (`InstructionId`), a `source` recording where the guidance came from,
-and `content`. Setting an instruction appends an `InstructionSet` event;
-unsetting it appends an `InstructionUnset` event carrying the identity.
+identity (`InstructionId`), a mandatory non-empty `source` recording where the
+guidance came from, and `content`. Setting an instruction appends an
+`InstructionSet` event; unsetting it appends an `InstructionUnset` event
+carrying the identity.
 
 The effective instructions are derived by replaying events in order: an
 `InstructionSet` for a new identity appends an instruction, for an existing

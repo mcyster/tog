@@ -462,6 +462,29 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
 }
 
 #[test]
+fn conversation_rejects_a_deserialized_instruction_with_an_empty_source() {
+    let conversation_id = ConversationId::new();
+    let conversation_event: ConversationEvent = serde_json::from_value(json!({
+        "conversation_id": conversation_id,
+        "id": ConversationEventId::new(),
+        "timestamp": "2026-08-22T18:42:31.482Z",
+        "type": "instruction_set",
+        "instruction_id": "style",
+        "source": "   ",
+        "content": "Be concise."
+    }))
+    .expect("derived deserialization should construct the conversation event");
+
+    assert_eq!(
+        ConversationHistory::from_events(vec![conversation_event.clone()]),
+        Err(InvalidConversation::InvalidEvent {
+            event_id: conversation_event.id(),
+            reason: "instruction source must not be empty".to_owned(),
+        })
+    );
+}
+
+#[test]
 fn conversation_rejects_an_empty_user_event() {
     let conversation_id = ConversationId::new();
     let conversation_event: ConversationEvent = serde_json::from_value(json!({

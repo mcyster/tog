@@ -279,13 +279,7 @@ fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
     }
     let rendered = instructions
         .iter()
-        .map(|instruction| {
-            if instruction.source().is_empty() {
-                instruction.content().to_owned()
-            } else {
-                format!("[{}]\n{}", instruction.source(), instruction.content())
-            }
-        })
+        .map(|instruction| format!("[{}]\n{}", instruction.source(), instruction.content()))
         .collect::<Vec<_>>()
         .join("\n\n");
     Some(rendered)
