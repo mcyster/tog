@@ -4,8 +4,9 @@ use std::fmt::{Display, Formatter};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::ConversationEventId;
 use super::compact_json;
-use super::{ConversationEventId, InvalidOperationFailure, OperationFailure};
+use crate::tool::{InvalidOperationFailure, OperationFailure};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ToolResponse {

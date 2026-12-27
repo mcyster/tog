@@ -6,18 +6,29 @@ concrete shell tools.
 
 ## Ownership
 
+The `tog` crate organizes tools into two sibling modules. `tog::tool` holds an
+individual tool and its portable description — `ToolName`, `ToolDefinition`
+(the MCP-conforming shape below), the executable `Tool` trait, and the
+`OperationFailure` type a tool returns — with no knowledge of toolsets or
+conversations. `tog::toolset` depends on `tool` and holds `Toolset`, its
+immutable and versioned collection, plus the portable `ToolsetDefinition`
+(version plus tool definitions) and `ToolsetVersion`. A developer implementing
+a tool needs only `tog::tool`; code assembling tools into a toolset depends on
+both.
+
 The conversation owns portable tool meaning:
 
-- `Tools` records the toolset version and the complete set of definitions the
-  caller is offering before a model invocation. The latest declaration in the
-  conversation is authoritative; each declaration replaces the previous
-  toolset, and an empty declaration removes all tools. Earlier declarations
-  remain in the ordered history. The version is opaque conversation data kept
-  for debugging; model drivers omit it from model input.
+- `Tools` records the `ToolsetDefinition` the caller offers before a model
+  invocation: the toolset version and the complete set of definitions. The
+  latest declaration in the conversation is authoritative; each declaration
+  replaces the previous toolset, and an empty declaration removes all tools.
+  Earlier declarations remain in the ordered history. The version is opaque
+  conversation data kept for debugging; model drivers omit it from model
+  input.
 - `ToolDefinition` contains a name, a description, and MCP-conforming
   `inputSchema` and `outputSchema` JSON Schemas, as described below.
   Definitions are not versioned individually; versioning belongs to the
-  provider's toolset.
+  toolset.
 - `ToolRequest` contains a portable `ToolCallId`, the tool name, JSON
   arguments, the producing `ModelInvocationId`, and optional `ModelData`.
 - `ToolResponse` references the same `ToolCallId` and contains a `ToolOutcome`:
@@ -25,10 +36,10 @@ The conversation owns portable tool meaning:
 
 The available toolset varies by conversation, not by model driver. The driver
 only presents recorded definitions through its provider mechanism and
-translates completed provider tool calls into portable requests. The caller
-executes tools and persists responses. Executable implementations, tool
-providers, and credentials remain outside the conversation and are never
-persisted.
+translates completed provider tool calls into portable requests. The session
+executes tools against the `Toolset` it was supplied with and persists
+responses. Executable implementations, tool sets, and credentials remain
+outside the conversation and are never persisted.
 
 ### MCP conformance
 
@@ -70,13 +81,14 @@ mutating the recorded definition.
 
 `ConversationSession::invoke` owns the caller loop:
 
-1. Discover the toolset from the configured tool provider before every driver
-   invocation, and record a `Tools` event when the toolset version has
-   changed. An empty toolset records nothing initially, and records an empty
-   declaration when the last tool disappears.
+1. Compare the supplied `Toolset`'s version with the latest `Tools` event, and
+   record a `ToolsetDefinition` when the version has changed. An empty toolset
+   records nothing initially, and a changed toolset records an empty
+   declaration when the last tool disappears. The toolset is retained across
+   model invocations; it is not rediscovered.
 2. Persist completed driver output as it arrives, including every `ToolRequest`.
 3. Execute requested tools sequentially after their requests are persisted,
-   resolving each request against the toolset discovered for that invocation.
+   resolving each request against the retained toolset.
 4. Persist each correlated `ToolResponse`, including execution problems, before
    continuation.
 5. Invoke the model again with the updated conversation.
@@ -97,45 +109,43 @@ driver event batch is committed atomically; tool execution and result appends
 remain sequential and outside that transaction, so re-executing shell commands
 after a crash is not crash-safe.
 
-## Discovery and versioning
+## Toolsets
 
-A `ToolProvider` supplies the tools available for work. Each provider owns its
-dependencies, credentials, and service lifetime, and keeps the state its tools
-need across discoveries. A `CompositeToolProvider` implements the same
-contract by combining the toolsets of its providers; it rejects duplicate tool
-names and propagates a provider failure before offering a partial set. The CLI
-composes providers at startup.
+A `Toolset` is an immutable, versioned collection of tools with unique names:
+iteration and lookup, a `ToolsetDefinition` (version plus tool definitions),
+and construction. Concrete implementations construct their toolsets. For
+example, `ShellToolset` builds a toolset of the four shell tools sharing one
+shell service; the CLI supplies that toolset to each session.
 
-The discovered tools form a `Toolset`: an immutable collection with unique
-names that supports iteration and lookup. Providers construct a toolset with
-`Toolset::try_new`, supplying implementation provenance where available, such
-as a build SHA, a configuration commit SHA, or a remote server version.
-`Tool` extends `ToolDefinition` with the ability to execute the operation.
+A toolset is constructed from individual tools with `Toolset::try_new`, and
+from other toolsets with `Toolset::try_combine`, making composition a natural
+part of construction. Constructing rejects duplicate names and invalid
+definitions, and derivation is deterministic. Versioning is the responsibility
+of the code supplying and assembling the tools. Individual tools carry no
+version. The toolset derives its version from the complete tool definitions
+and the available provenance (such as a build SHA, a configuration commit SHA,
+or a remote server version), hashed in a canonical format sorted by tool name;
+provenance is sorted and deduplicated, so assembly order and grouping have no
+effect. The shell toolset supplies no provenance, so its version changes only
+when a definition changes. Combining toolsets preserves constituent
+provenance, so the combined version changes when any constituent's definitions
+or provenance change.
 
-Versioning is a provider responsibility. Individual tools carry no version.
-The toolset derives its version deterministically from the complete tool
-definitions and the available provenance, hashed in a canonical format sorted
-by tool name; provenance is sorted and deduplicated, so provider order and
-grouping have no effect. The shell provider supplies no provenance, so its
-version changes only when one of its definitions changes. A composite provider
-preserves the provenance of every constituent, so its version changes when any
-constituent's definitions or provenance change.
-
-Before each model invocation, the session discovers the toolset and compares
-its version with the latest `Tools` event. On a change it records a `Tools`
-event with the version and all definitions. Requests from that invocation
-resolve against the same discovered toolset, so discovering again during
-lookup cannot select a different binding under the same tool name. A binding
-change without a definition or provenance change produces no new event.
+The session is supplied with a Toolset at construction and retains it across
+model invocations. Before an invocation it compares the toolset version with
+the latest `Tools` event, and on a change records the `ToolsetDefinition`.
+A toolset can itself contain discovery tools that operate against another
+toolset; that is a natural consequence of composition and needs no special
+support in the `Tool` or `Toolset` contracts.
 
 ## Shell tools
 
 Phase 1 of the [shell-tools plan](plans/shell-tools.md) replaces the former
 `shell` tool with four tools: `shell_execute`, `shell_wait`, `shell_cancel`,
 and `stream_read`. They provide independent command execution, bounded inline
-output, and readable output streams. `ShellToolProvider` supplies them and
-keeps one shell service across discoveries, so a later call can wait on or
-cancel an execution started by an earlier call.
+output, and readable output streams. `ShellToolset` constructs a toolset of
+them sharing one shell service, so a later call can wait on or cancel an
+execution started by an earlier call.
 
 Each execution starts a fresh `/bin/sh -c COMMAND` with tog's inherited
 environment and current working directory. Stdin is closed. Setup commands,

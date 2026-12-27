@@ -494,20 +494,17 @@ fn turn_persists_events_and_prints_semantic_output() {
     assert_eq!(user["content"][0]["type"], "text");
     assert_eq!(user["content"][0]["value"], "say hi");
     let tools_event = &events[2];
-    assert_eq!(tools_event["tools"][0]["availability"], "immediate");
+    assert_eq!(tools_event["tools"][0]["name"], "shell_execute");
     assert_eq!(
-        tools_event["tools"][0]["definition"]["name"],
-        "shell_execute"
+        tools_event["tools"][0]["inputSchema"]["properties"]["commands"]["type"],
+        "string"
     );
-    assert!(
-        tools_event["tools"][0]["definition"]["inputSchema"]["properties"]["commands"].is_object()
-    );
-    assert!(tools_event["tools"][0]["definition"]["outputSchema"]["type"] == "object");
+    assert!(tools_event["tools"][0]["outputSchema"]["type"] == "object");
     let declared_names = tools_event["tools"]
         .as_array()
         .expect("the tools event should list tools")
         .iter()
-        .map(|tool| tool["definition"]["name"].as_str().unwrap_or_default())
+        .map(|definition| definition["name"].as_str().unwrap_or_default())
         .collect::<Vec<_>>();
     assert_eq!(
         declared_names,

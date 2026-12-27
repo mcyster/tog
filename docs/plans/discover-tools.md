@@ -4,34 +4,46 @@ A tool can be available throughout a conversation and still require approval
 for a particular call. Listing a tool never grants permission to execute it.
 The surface that receives the request owns that decision at runtime.
 
-This plan is implemented. The current implementation uses tool providers and
-versioned toolsets; it no longer uses a public `ToolRegistry`. Stored
-conversations are not migrated and no compatibility code exists for the old
-tool APIs or event formats. One refinement was agreed after this plan was
-merged: versioning is a provider responsibility. `ToolDefinition` has no
-`version()`, individual tools have no version management, and the toolset
-derives its version deterministically from the complete definitions and the
-available provider provenance. The serialized `ToolDefinition` also
-intentionally conforms to the MCP `Tool` schema, making the definition the
-canonical exchange shape with MCP while model drivers retain translation
-responsibility. The interfaces below are the implemented Rust contracts.
-This change adds no authorization framework and no MCP server, client, or
-transport; both remain design constraints preserved by the contract.
+This plan is implemented. The `tog` crate organizes tools into two sibling
+modules that depend only on each other, never on conversations or model
+drivers: `tog::tool` holds an individual tool, its MCP-conforming
+`ToolDefinition`, `ToolName`, and the failure type a tool returns; `tog::toolset`
+holds the versioned `Toolset`, the portable `ToolsetDefinition`, and
+construction and composition. Stored conversations are not migrated and no
+compatibility code exists for the old tool APIs or event formats.
+
+Two refinements were agreed after this plan was merged: versioning is the
+responsibility of the code that supplies and assembles tools, and the
+serialized `ToolDefinition` intentionally conforms to the MCP `Tool` schema,
+making the definition the canonical exchange shape with MCP while model
+drivers retain translation responsibility. Individual tools carry no version,
+and no version attribute exists on `ToolDefinition`. This change adds no
+authorization framework and no MCP server, client, or transport; both remain
+design constraints preserved by the contract. See
+[Future direction](#future-direction) for how discovery and refresh may later
+become explicit operations.
 
 ## Responsibilities
 
 - **ToolDefinition** describes a capability and its input and output schemas.
   This change adds no required-scopes field; authorization remains a
   surface-level decision, as described below.
-- **Tool** extends `ToolDefinition` with the ability to execute the operation.
-- **Toolset** is an immutable collection of tools with unique names. It
-  supports iteration and lookup. The caller executes the selected tool.
-- **ToolProvider** supplies a toolset. Each provider manages its own
-  dependencies, credentials, and service lifetime.
+- **Tool** exposes its `ToolDefinition` and the ability to execute the
+  operation. A tool is meaningful on its own: it can be defined, implemented,
+  invoked, and tested without belonging to a toolset.
+- **Toolset** is an immutable, versioned collection of tools with unique
+  names. It exposes its `ToolsetDefinition` (version plus tool definitions)
+  and supports iteration and lookup. The caller executes the selected tool.
+- **ToolsetDefinition** is the portable description of a toolset: its version
+  and tool definitions, both immutable and JSON serializable.
 
-A composite provider implements the same `ToolProvider` contract. It combines
-the toolsets from its providers. A caller can use one provider or many
-without changing how it discovers tools.
+Concrete implementations construct their toolsets. A toolset is built from
+individual tools with `Toolset::try_new` and from other toolsets with
+`Toolset::try_combine`, so composition is a natural part of construction.
+Construction rejects duplicate names and invalid definitions and derives the
+version deterministically. A concrete tool may itself hold a reference to a
+toolset — for example, discovery tools that operate against another toolset —
+without special support in the `Tool` or `Toolset` contracts.
 
 ## Runtime authorization
 
@@ -47,8 +59,8 @@ require approval for another command that deletes it. Both requests can
 resolve to the same tool in the same toolset.
 
 The surface may filter what it lists. A toolset holds no principal, grants,
-or approval state. A provider's credentials let it connect to a service.
-They confer no authority on the caller.
+or approval state. Credentials used to construct a toolset confer no
+authority on the caller.
 
 ## Two consumers of the same toolset
 
@@ -64,72 +76,77 @@ Conversation execution records the outcome as a correlated `ToolResponse`
 event. The model driver reads that event on the next invocation. An MCP
 server can return the result directly without creating a conversation.
 
-Conversation execution retains the toolset it used to offer tools for a
-model invocation. It resolves requests from that invocation against the
-same set. Discovering again during lookup could select a different account
-under the same tool name. Each request still needs a fresh authorization
-decision.
+The session is supplied with a `Toolset` at construction and retains it across
+model invocations. It resolves every request against that same set; there is
+no discovery during lookup that could select a different account under the
+same tool name. Each request still needs a fresh authorization decision.
 
 ## Record toolset changes
 
-Versioning is a provider responsibility. Individual tools carry no version. A
-provider supplies implementation provenance where available, such as a build
-SHA, a configuration commit SHA, or a remote server version. The toolset
-derives its version deterministically from the complete definitions and the
-available provenance, hashed in a canonical format sorted by tool name.
-Provider order and grouping have no effect. Composite providers preserve
-constituent provenance when combining toolsets.
+Versioning is the responsibility of the code supplying and assembling the
+tools. Individual tools carry no version. A toolset derives its version
+deterministically from the complete definitions and the available provenance
+(such as a build SHA, a configuration commit SHA, or a remote server version),
+hashed in a canonical format sorted by tool name. Assembly order and grouping
+have no effect. Combining toolsets preserves constituent provenance.
 
-Before each model invocation, the worker compares the selected toolset
+Before each model invocation, the session compares the retained toolset's
 version with the latest `Tools` event. On change, it appends a `Tools` event
-with the toolset version and all definitions. Omit an initial
-empty declaration and record an empty one when the last tool disappears.
+with the `ToolsetDefinition`: the toolset version and all definitions. Omit an
+initial empty declaration and record an empty one when the last tool
+disappears between sessions.
 
 Keep versions in conversation history for debugging. Model drivers omit
 them from model input by default. Replay requires no discovery or execution.
 
-## Implemented interfaces
+## Implemented modules
 
-This Rust sketch omits async and ownership details.
+Two sibling modules in the `tog` crate. This Rust sketch omits async and
+ownership details.
 
 ```rust
-// tog-context: the executable side of the contract.
-pub trait ToolDefinition: Send + Sync {
-    fn definition(&self) -> &tog::conversation::ToolDefinition;
-}
+// tog::tool — an individual tool and its portable description.
+pub struct ToolName(String);
 
-pub trait Tool: ToolDefinition {
+pub struct ToolDefinition { name, input_schema, output_schema, description, _meta, ... }
+
+pub trait Tool: Send + Sync {
+    fn definition(&self) -> &ToolDefinition;
     fn execute(&self, arguments: Value) -> Result<Value, OperationFailure>;
 }
 
-impl Toolset {
-    pub fn version(&self) -> &ToolsetVersion { ... }
-    pub fn tools(&self) -> impl Iterator<Item = &dyn Tool> { ... }
-    pub fn get(&self, name: &ToolName) -> Option<&dyn Tool> { ... }
+// tog::toolset — the versioned collection and its portable description.
+pub struct Toolset { ... }
+
+pub struct ToolsetVersion(String);
+
+pub struct ToolsetDefinition {
+    version: ToolsetVersion,
+    tools: Vec<ToolDefinition>,
 }
 
-pub trait ToolProvider {
-    fn tools(&self) -> Result<Toolset, DiscoveryError>;
+impl Toolset {
+    pub fn try_new(tools: Vec<Box<dyn Tool>>, provenance: Vec<String>)
+        -> Result<Self, InvalidToolset>;
+    pub fn try_combine(toolsets: Vec<Toolset>) -> Result<Self, InvalidToolset>;
+    pub fn version(&self) -> &ToolsetVersion;
+    pub fn tools(&self) -> impl Iterator<Item = &dyn Tool>;
+    pub fn get(&self, name: &ToolName) -> Option<&dyn Tool>;
+    pub fn definition(&self) -> &ToolsetDefinition;
 }
 ```
 
-`tog::conversation::ToolDefinition` is the canonical exchange shape: its
-serialized JSON intentionally conforms to the MCP `Tool` schema.
-`inputSchema` is required and must describe a JSON object; `description` and
-`outputSchema` are optional; optional and unknown MCP attributes survive
-round trips; and Tog-specific extensions use namespaced `_meta` entries. The
-trait exposes the full definition object so no information is lost between
-providers, toolsets, and the conversation. Model drivers translate the shape
+`ToolDefinition` is the canonical exchange shape: its serialized JSON
+intentionally conforms to the MCP `Tool` schema. `inputSchema` is required and
+must describe a JSON object; `description` and `outputSchema` are optional;
+optional and unknown MCP attributes survive round trips; and Tog-specific
+extensions use namespaced `_meta` entries. Model drivers translate the shape
 into provider-specific representations.
-
-The implementation adds no authorization framework: the surface still owns
-authorization decisions without a new policy engine, and `ToolDefinition`
-carries no version, no scope list, and no executable state.
 
 A caller can inspect a tool's requirements before using it.
 
 ```rust
-let toolset = provider.tools().await?;
+let toolset = session_toolset(); // supplied to the session at construction
 let tool = toolset.get(name).ok_or(UnknownTool)?;
 surface.authorize(tool, &arguments).await?;
 let result = tool.execute(arguments).await;
@@ -139,41 +156,56 @@ let result = tool.execute(arguments).await;
 
 Implemented in one change:
 
-1. Replaced `ExecutableTool` with `Tool` extending `ToolDefinition`, and the
-   conversation `Tools` event now carries the derived toolset version.
-   Executable objects, credentials, and authorization state stay out of the
-   conversation.
-2. Replaced `ShellTools::register` with `ShellToolProvider`, which keeps one
-   shell service across discoveries.
-3. Replaced the public registry and definition-only toolset with
-   `Toolset`, `ToolProvider`, and `CompositeToolProvider`. The CLI composes
-   the shell provider at startup. Empty discovery is allowed; duplicate
-   names are rejected and discovery failures propagate before a partial set
-   is offered.
-4. Integrated lookup into the existing conversation flow. Unknown-tool
-   handling and sequential execution are preserved. The session resolves
-   each invocation's requests against the toolset it discovered for that
-   invocation. [Tools](../tools.md) and [architecture](../architecture.md)
-   describe the implemented boundaries.
+1. Introduced `tog::tool` and `tog::toolset` as sibling modules within the
+   `tog` crate. `tool` holds `ToolName`, the MCP-conforming `ToolDefinition`,
+   the executable `Tool` trait, and the `OperationFailure` type; `toolset`
+   holds `Toolset`, `ToolsetDefinition`, `ToolsetVersion`, construction, and
+   composition. Neither module depends on conversations, model drivers, or
+   execution orchestration.
+2. Removed `ToolProvider` and `CompositeToolProvider`. Toolsets are constructed
+   from individual tools and from other toolsets; concrete implementations
+   construct their own toolsets (`ShellToolset` builds the shell tools sharing
+   one shell service). Duplicate-name detection, definition validation, and
+   deterministic version derivation from definitions and provenance are
+   preserved.
+3. The conversation records the portable `ToolsetDefinition`; the session is
+   supplied with the corresponding executable `Toolset` and retains it across
+   model invocations. Automatic discovery before each invocation is removed.
+4. Updated consumers directly: shell tools implement the `tool` contract,
+   model drivers read the portable definition through the conversation, and
+   conversation, engine, and CLI tests reflect the new modules and lifecycle.
 
-The shell provider and composite-toolset tests exercise the contract. No MCP
-server and no new policy engine were required.
+The shell toolset and composition tests exercise the contract. No MCP server
+and no new policy engine were required.
 
 ## Verification
 
-- Combine providers with different dependencies through the same interface:
-  checked for empty discovery, duplicate names, provider failure, and missing
-  names in `tog-context` and `tog-engine` tests.
-- Change the toolset definitions or provenance: each change produces one new
-  `Tools` event; regrouping providers produces none.
-- Change a binding between invocations without changing the definitions or
-  provenance: each invocation uses its own binding without a redundant event.
-  Remove the last tool and check the empty declaration.
-- Start a shell process, discover again, and read its output: the conversation
-  records the correlated responses across discoveries.
+- Construct toolsets from individual tools and combine them from other
+  toolsets: empty construction, duplicate name rejection, invalid definition
+  rejection, and missing names are covered in `toolset` and engine tests.
+- Change the definitions or provenance: each change produces one new `Tools`
+  event; regrouping the same tools produces none.
+- A session retains its supplied toolset across invocations; reopening a
+  conversation with the same toolset records no redundant definition, and
+  reopening with a different toolset (including an empty one) records the
+  change.
+- Start a shell process and follow its output across invocations: the
+  conversation records the correlated responses.
 - Tool definitions serialize to MCP `Tool` JSON and independently authored MCP
   fixtures round trip: minimal and complete definitions, optional and unknown
   attributes, namespaced `_meta`, rejected non-object input schema roots, and
   any output schema root are covered by contract tests.
 - Authorization and MCP remain design constraints preserved by the contract;
-  this change does not implement either.
+  this change does not implement either, and discovery tools that operate on
+  toolsets are not implemented.
+
+## Future direction
+
+Toolset discovery and refresh may become explicit operations. External sources
+such as MCP servers and GitHub configurations can change independently of a
+conversation. We want to control when those changes become visible to the
+conversation and record resulting toolset changes.
+
+Refresh should be an explicit, observable operation that can be initiated by a
+human, agent, or automation. It is not implemented in this change; no refresh,
+refresh policies, or additional abstractions to support refresh are introduced.

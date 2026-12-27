@@ -5,9 +5,7 @@ use futures_util::future::BoxFuture;
 use schemars::{Schema, schema_for};
 use serde_json::Value;
 
-use tog::conversation::OperationFailure;
-use tog::conversation::ToolName;
-use tog_context::toolset::{Tool, ToolDefinition};
+use tog::tool::{OperationFailure, Tool, ToolName};
 
 use super::execution::{execution_failed, invalid_arguments};
 use super::service::ShellService;
@@ -17,7 +15,7 @@ use super::{
 };
 
 pub(super) struct ShellExecuteTool {
-    definition: tog::conversation::ToolDefinition,
+    definition: tog::tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -38,13 +36,11 @@ impl ShellExecuteTool {
     }
 }
 
-impl ToolDefinition for ShellExecuteTool {
-    fn definition(&self) -> &tog::conversation::ToolDefinition {
+impl Tool for ShellExecuteTool {
+    fn definition(&self) -> &tog::tool::ToolDefinition {
         &self.definition
     }
-}
 
-impl Tool for ShellExecuteTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -66,7 +62,7 @@ impl Tool for ShellExecuteTool {
 }
 
 pub(super) struct ShellWaitTool {
-    definition: tog::conversation::ToolDefinition,
+    definition: tog::tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -87,13 +83,11 @@ impl ShellWaitTool {
     }
 }
 
-impl ToolDefinition for ShellWaitTool {
-    fn definition(&self) -> &tog::conversation::ToolDefinition {
+impl Tool for ShellWaitTool {
+    fn definition(&self) -> &tog::tool::ToolDefinition {
         &self.definition
     }
-}
 
-impl Tool for ShellWaitTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -115,7 +109,7 @@ impl Tool for ShellWaitTool {
 }
 
 pub(super) struct ShellCancelTool {
-    definition: tog::conversation::ToolDefinition,
+    definition: tog::tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -135,13 +129,11 @@ impl ShellCancelTool {
     }
 }
 
-impl ToolDefinition for ShellCancelTool {
-    fn definition(&self) -> &tog::conversation::ToolDefinition {
+impl Tool for ShellCancelTool {
+    fn definition(&self) -> &tog::tool::ToolDefinition {
         &self.definition
     }
-}
 
-impl Tool for ShellCancelTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -163,7 +155,7 @@ impl Tool for ShellCancelTool {
 }
 
 pub(super) struct StreamReadTool {
-    definition: tog::conversation::ToolDefinition,
+    definition: tog::tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -183,13 +175,11 @@ impl StreamReadTool {
     }
 }
 
-impl ToolDefinition for StreamReadTool {
-    fn definition(&self) -> &tog::conversation::ToolDefinition {
+impl Tool for StreamReadTool {
+    fn definition(&self) -> &tog::tool::ToolDefinition {
         &self.definition
     }
-}
 
-impl Tool for StreamReadTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -215,8 +205,8 @@ fn tool_definition(
     description: &str,
     parameters: Schema,
     result: Schema,
-) -> tog::conversation::ToolDefinition {
-    tog::conversation::ToolDefinition::try_new(
+) -> tog::tool::ToolDefinition {
+    tog::tool::ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
         Some(description.to_owned()),
         parameters,

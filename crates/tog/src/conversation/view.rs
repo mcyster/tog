@@ -3,10 +3,11 @@ use std::error::Error;
 use std::fmt::{Display, Formatter};
 
 use super::Conversation;
+use crate::conversation::Context;
 use crate::conversation::events::{
     ConversationEvent, ConversationEventId, ConversationEventPayload,
 };
-use crate::conversation::{Context, Tools};
+use crate::toolset::ToolsetDefinition;
 
 pub struct ConversationView<'conversation> {
     conversation: &'conversation dyn Conversation,
@@ -33,7 +34,7 @@ impl<'conversation> ConversationView<'conversation> {
             .ok_or(ConversationViewError(boundary))
     }
 
-    pub fn tools(&self) -> Option<&Tools> {
+    pub fn tools(&self) -> Option<&ToolsetDefinition> {
         latest_tools(self.events())
     }
 
@@ -51,9 +52,9 @@ impl<'conversation> ConversationView<'conversation> {
     }
 }
 
-pub fn latest_tools(events: &[ConversationEvent]) -> Option<&Tools> {
+pub fn latest_tools(events: &[ConversationEvent]) -> Option<&ToolsetDefinition> {
     events.iter().rev().find_map(|event| match event.payload() {
-        ConversationEventPayload::Tools(tools) => Some(tools),
+        ConversationEventPayload::Tools(toolset_definition) => Some(toolset_definition),
         _ => None,
     })
 }

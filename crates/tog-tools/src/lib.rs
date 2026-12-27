@@ -1,3 +1,3 @@
 mod shell;
 
-pub use shell::ShellToolProvider;
+pub use shell::ShellToolset;

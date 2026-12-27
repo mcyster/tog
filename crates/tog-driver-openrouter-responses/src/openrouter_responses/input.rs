@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use super::{PROVIDER_PAYLOAD_VERSION, REASONING_ITEM_EVENT_TYPE};
 use tog::conversation::{
     ConversationEvent, ConversationEventId, ConversationEventPayload, ModelSource,
-    ModelSpecificEvent, ToolDefinition, ToolRequest, UserContent,
+    ModelSpecificEvent, ToolRequest, UserContent,
 };
+use tog::tool::ToolDefinition;
 
 pub(super) fn responses_input(events: &[ConversationEvent], current_source: &ModelSource) -> Value {
     let provider_call_ids = provider_tool_call_ids(events);

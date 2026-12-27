@@ -9,9 +9,10 @@ use super::super::tests::{
 use super::interactions_input;
 use tog::conversation::{
     AssistantResponse, ConversationEventPayload, ConversationHistory, ConversationId, ModelData,
-    ModelId, ModelRequest, ModelSource, ProviderId, ToolName, ToolOutcome, ToolRequest,
-    ToolResponse, TurnStart,
+    ModelId, ModelRequest, ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse,
+    TurnStart,
 };
+use tog::tool::ToolName;
 
 #[test]
 fn interactions_input_projects_canonical_events_in_order() {

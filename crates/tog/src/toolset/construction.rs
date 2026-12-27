@@ -4,49 +4,54 @@ use std::fmt::{Display, Formatter};
 
 use sha2::{Digest, Sha256};
 
-use super::{DiscoveryError, Tool, Toolset, ToolsetVersion};
-use tog::conversation::ToolDefinition as ConversationToolDefinition;
+use super::{InvalidToolset, Toolset, ToolsetDefinition, ToolsetVersion};
+use crate::tool::Tool;
 
 impl Toolset {
+    /// Constructs a toolset from individual tools and the implementation
+    /// provenance of the code supplying them. Tool names must be unique,
+    /// definitions must be valid, and the version is derived deterministically
+    /// from the complete definitions and provenance.
     pub fn try_new(
         tools: Vec<Box<dyn Tool>>,
         provenance: Vec<String>,
-    ) -> Result<Self, DiscoveryError> {
+    ) -> Result<Self, InvalidToolset> {
         ensure_unique_names(&tools)?;
         ensure_valid_definitions(&tools)?;
         let mut provenance = provenance;
         provenance.sort();
         provenance.dedup();
         let version = derive_version(&tools, &provenance);
+        let definitions = tools.iter().map(|tool| tool.definition().clone()).collect();
         Ok(Self {
             tools,
             provenance,
-            version,
+            definition: ToolsetDefinition {
+                version,
+                tools: definitions,
+            },
         })
     }
 
-    pub(crate) fn into_parts(self) -> (Vec<Box<dyn Tool>>, Vec<String>) {
-        (self.tools, self.provenance)
+    /// Combines toolsets into one, preserving the constituent provenance.
+    /// Duplicate names and invalid definitions are rejected, and the combined
+    /// version derives from the combined definitions and provenance.
+    pub fn try_combine(toolsets: Vec<Toolset>) -> Result<Self, InvalidToolset> {
+        let mut tools = Vec::new();
+        let mut provenance = Vec::new();
+        for toolset in toolsets {
+            tools.extend(toolset.tools);
+            provenance.extend(toolset.provenance);
+        }
+        Self::try_new(tools, provenance)
     }
 }
 
-impl ToolsetVersion {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl Display for ToolsetVersion {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
-}
-
-fn ensure_unique_names(tools: &[Box<dyn Tool>]) -> Result<(), DiscoveryError> {
+fn ensure_unique_names(tools: &[Box<dyn Tool>]) -> Result<(), InvalidToolset> {
     let mut seen = HashSet::new();
     for tool in tools {
         if !seen.insert(tool.definition().name()) {
-            return Err(DiscoveryError::DuplicateToolName {
+            return Err(InvalidToolset::DuplicateToolName {
                 name: tool.definition().name().clone(),
             });
         }
@@ -54,16 +59,16 @@ fn ensure_unique_names(tools: &[Box<dyn Tool>]) -> Result<(), DiscoveryError> {
     Ok(())
 }
 
-fn ensure_valid_definitions(tools: &[Box<dyn Tool>]) -> Result<(), DiscoveryError> {
+fn ensure_valid_definitions(tools: &[Box<dyn Tool>]) -> Result<(), InvalidToolset> {
     for tool in tools {
         let definition = tool.definition();
-        ConversationToolDefinition::try_new(
+        crate::tool::ToolDefinition::try_new(
             definition.name().clone(),
             definition.description().map(str::to_owned),
             definition.input_schema().clone(),
             definition.output_schema().cloned(),
         )
-        .map_err(|reason| DiscoveryError::InvalidDefinition {
+        .map_err(|reason| InvalidToolset::InvalidDefinition {
             name: definition.name().clone(),
             reason: reason.to_string(),
         })?;
@@ -98,7 +103,7 @@ fn derive_version(tools: &[Box<dyn Tool>], provenance: &[String]) -> ToolsetVers
     ToolsetVersion(version_text)
 }
 
-impl Display for DiscoveryError {
+impl Display for InvalidToolset {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::DuplicateToolName { name } => {
@@ -111,4 +116,4 @@ impl Display for DiscoveryError {
     }
 }
 
-impl Error for DiscoveryError {}
+impl Error for InvalidToolset {}

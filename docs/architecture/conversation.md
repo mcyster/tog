@@ -34,11 +34,12 @@ input, and they do not trigger tool execution or change control flow. Intermedia
 provider progress stays live while completed assistant outputs, tool requests,
 outcomes, usage, and failures remain durable.
 
-`Tools` declares the available definitions with the toolset version;
-executable implementations live outside the conversation and are supplied by
-tool providers. `Context` supplies named, typed values that consumers
-interpret when applicable. Neither a context value nor provider-specific display
-text automatically becomes model input.
+`Tools` records the `ToolsetDefinition` the caller offers: the toolset
+version and the complete set of definitions. Executable implementations live
+outside the conversation; the session is supplied with the corresponding
+`Toolset` and retains it across model invocations. `Context` supplies named,
+typed values that consumers interpret when applicable. Neither a context value
+nor provider-specific display text automatically becomes model input.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification

@@ -8,9 +8,7 @@ use serde::de::Error as DeserializeError;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-use super::{
-    InvalidToolDefinition, InvalidToolsetVersion, ToolDefinition, ToolName, ToolsetVersion,
-};
+use super::{InvalidToolDefinition, ToolDefinition, ToolName};
 
 impl ToolName {
     pub fn try_new(unvalidated_name: String) -> Result<Self, InvalidToolDefinition> {
@@ -37,45 +35,6 @@ impl FromStr for ToolName {
 
     fn from_str(unvalidated_name: &str) -> Result<Self, Self::Err> {
         Self::try_new(unvalidated_name.to_owned())
-    }
-}
-
-impl ToolsetVersion {
-    pub fn try_new(unvalidated_version: String) -> Result<Self, InvalidToolsetVersion> {
-        if unvalidated_version.trim().is_empty() {
-            return Err(InvalidToolsetVersion::EmptyVersion);
-        }
-        Ok(Self(unvalidated_version))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl Display for ToolsetVersion {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}", self.0)
-    }
-}
-
-impl FromStr for ToolsetVersion {
-    type Err = InvalidToolsetVersion;
-
-    fn from_str(unvalidated_version: &str) -> Result<Self, Self::Err> {
-        Self::try_new(unvalidated_version.to_owned())
-    }
-}
-
-impl<'de> Deserialize<'de> for ToolsetVersion {
-    fn deserialize<DeserializerType>(
-        deserializer: DeserializerType,
-    ) -> Result<Self, DeserializerType::Error>
-    where
-        DeserializerType: Deserializer<'de>,
-    {
-        let unvalidated_version = String::deserialize(deserializer)?;
-        Self::try_new(unvalidated_version).map_err(DeserializerType::Error::custom)
     }
 }
 
@@ -167,13 +126,3 @@ impl Display for InvalidToolDefinition {
 }
 
 impl Error for InvalidToolDefinition {}
-
-impl Display for InvalidToolsetVersion {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::EmptyVersion => write!(formatter, "toolset version must not be empty"),
-        }
-    }
-}
-
-impl Error for InvalidToolsetVersion {}

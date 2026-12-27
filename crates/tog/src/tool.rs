@@ -1,28 +1,18 @@
 mod definition;
-mod set;
+mod failure;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
 
+use futures_util::future::BoxFuture;
 use schemars::Schema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolAvailability {
-    Immediate,
-    Discoverable,
-}
-
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct ToolName(String);
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
-#[serde(transparent)]
-pub struct ToolsetVersion(String);
 
 /// The portable definition of a tool.
 ///
@@ -54,16 +44,44 @@ pub struct ToolDefinition {
     extra: BTreeMap<String, Value>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct Tool {
-    definition: ToolDefinition,
-    availability: ToolAvailability,
+/// An executable capability described by a [`ToolDefinition`].
+///
+/// A tool is meaningful on its own: it can be defined, implemented, invoked,
+/// and tested without belonging to a toolset. Its definition carries the
+/// portable description used across conversation events and model drivers.
+pub trait Tool: Send + Sync {
+    fn definition(&self) -> &ToolDefinition;
+
+    fn execute<'execute>(
+        &'execute self,
+        arguments: Value,
+    ) -> BoxFuture<'execute, Result<Value, OperationFailure>>;
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureCategory {
+    InvalidArguments,
+    UnknownTool,
+    TimedOut,
+    ExecutionFailed,
+    Refusal,
+    ContextLimitExceeded,
+    Authentication,
+    RateLimited,
+    InvalidRequest,
+    InvalidProviderResponse,
+    ProviderFailure,
+    Transport,
+    StreamInterrupted,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct Tools {
-    version: ToolsetVersion,
-    tools: Vec<Tool>,
+pub struct OperationFailure {
+    category: FailureCategory,
+    message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    details: Option<Value>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -74,11 +92,6 @@ pub enum InvalidToolDefinition {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub enum InvalidToolsetVersion {
-    EmptyVersion,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub enum InvalidTools {
-    Definition(InvalidToolDefinition),
+pub enum InvalidOperationFailure {
+    EmptyMessage,
 }

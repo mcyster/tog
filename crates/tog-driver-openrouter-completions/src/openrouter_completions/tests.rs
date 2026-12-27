@@ -10,11 +10,11 @@ use serde_json::{Map, Value, json};
 use tog::conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
     ConversationEventPayload, ConversationEventPersistence, ConversationHistory, ConversationId,
-    FailureCategory, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest,
-    ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
+    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelSource, ProviderId,
+    ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
 };
-use tog::conversation::{ToolDefinition, ToolName};
 use tog::model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
+use tog::tool::{FailureCategory, ToolDefinition, ToolName};
 
 use super::{
     ModelDriverEvent, OpenRouterCompletionsError, OpenRouterCompletionsModelDriver,

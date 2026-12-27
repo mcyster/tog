@@ -13,16 +13,16 @@ use serde_json::{Map, Value, json};
 
 use tog::conversation::ConversationEvent;
 use tog::conversation::{
-    AssistantResponse, ConversationEventId, ConversationEventPayload, FailureCategory,
-    InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource,
-    ModelSpecificEvent, OperationFailure, ProviderId, ToolRequest, Usage, UserContent,
+    AssistantResponse, ConversationEventId, ConversationEventPayload, InvalidAssistantResponse,
+    InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest, ModelContinuation,
+    ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
+    ToolRequest, Usage, UserContent,
 };
-use tog::conversation::{ToolAvailability, ToolName};
 use tog::model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
 };
+use tog::tool::{FailureCategory, OperationFailure, ToolName};
 
 type ResponseByteStream = BoxStream<'static, Result<Vec<u8>, OpenAiError>>;
 type ProviderOutputStream = BoxStream<'static, Result<ModelDriverEvent, OpenAiError>>;
@@ -128,21 +128,20 @@ impl ModelDriver for OpenAiModelDriver {
             Value::String(self.source.model().as_str().to_owned()),
         );
         request_body.insert("input".to_owned(), semantic_input(events));
-        let immediate_tools = match input.tools() {
-            Ok(tools) => tools
-                .map(|tools| {
-                    tools
+        let provider_tools = match input.tools() {
+            Ok(toolset_definition) => toolset_definition
+                .map(|toolset_definition| {
+                    toolset_definition
                         .tools()
                         .iter()
-                        .filter(|tool| tool.availability() == ToolAvailability::Immediate)
-                        .map(|tool| provider_tool(tool.definition()))
+                        .map(provider_tool)
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default(),
             Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
         };
-        if !immediate_tools.is_empty() {
-            request_body.insert("tools".to_owned(), Value::Array(immediate_tools));
+        if !provider_tools.is_empty() {
+            request_body.insert("tools".to_owned(), Value::Array(provider_tools));
         }
         request_body.insert("reasoning".to_owned(), json!({ "summary": "auto" }));
         request_body.insert("stream".to_owned(), Value::Bool(true));
@@ -255,7 +254,7 @@ fn semantic_input(events: &[ConversationEvent]) -> Value {
     Value::Array(input)
 }
 
-fn provider_tool(definition: &tog::conversation::ToolDefinition) -> Value {
+fn provider_tool(definition: &tog::tool::ToolDefinition) -> Value {
     json!({
         "type": "function",
         "name": definition.name().as_str(),

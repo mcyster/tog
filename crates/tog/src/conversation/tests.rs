@@ -9,11 +9,12 @@ use super::{
 };
 use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    FailureCategory, ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse,
-    ModelSource, ModelSpecificEvent, OperationFailure, ProviderId, Tool, ToolAvailability,
-    ToolDefinition, ToolName, ToolOutcome, ToolRequest, ToolResponse, Tools, ToolsetVersion,
-    TurnEnd, TurnOutcome, TurnStart, User, UserContent,
+    ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
+    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome,
+    TurnStart, User, UserContent,
 };
+use crate::tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName};
+use crate::toolset::{ToolsetDefinition, ToolsetVersion};
 
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
@@ -40,14 +41,14 @@ fn user_event(conversation_id: ConversationId, content: &str) -> ConversationEve
 }
 
 fn toolset_event(conversation_id: ConversationId, tools: Vec<ToolDefinition>) -> ConversationEvent {
-    let tools = Tools::new(
+    let toolset_definition = ToolsetDefinition::new(
         ToolsetVersion::from_str("toolset_test").expect("the version should be valid"),
-        tools
-            .into_iter()
-            .map(|definition| Tool::new(definition, ToolAvailability::Immediate))
-            .collect(),
+        tools,
     );
-    record(conversation_id, ConversationEventPayload::Tools(tools))
+    record(
+        conversation_id,
+        ConversationEventPayload::Tools(toolset_definition),
+    )
 }
 
 fn source() -> ModelSource {
@@ -185,7 +186,7 @@ fn available_tools_uses_the_latest_declaration() {
     let view = ConversationView::new(&conversation);
     let tools = view.tools().expect("the tools should be declared");
     assert_eq!(tools.tools().len(), 1);
-    assert_eq!(tools.tools()[0].definition().name().as_str(), "second");
+    assert_eq!(tools.tools()[0].name().as_str(), "second");
 }
 
 #[test]
@@ -267,13 +268,10 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
         "type": "tools",
         "version": "toolset_test",
         "tools": [{
-            "definition": {
-                "name": "shell",
-                "description": "   ",
-                "inputSchema": { "type": "object" },
-                "outputSchema": { "type": "object" }
-            },
-            "availability": "immediate"
+            "name": "shell",
+            "description": "   ",
+            "inputSchema": { "type": "object" },
+            "outputSchema": { "type": "object" }
         }]
     }))
     .expect("derived deserialization should construct the conversation event");

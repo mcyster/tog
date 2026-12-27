@@ -3,7 +3,7 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tog::conversation::OperationFailure;
+use tog::tool::OperationFailure;
 
 use super::execution::{Execution, ExecutionId, invalid_arguments};
 use super::stream::StreamId;

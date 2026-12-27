@@ -4,8 +4,13 @@ use schemars::{JsonSchema, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{CompositeToolProvider, DiscoveryError, Tool, ToolDefinition, ToolProvider, Toolset};
-use tog::conversation::{FailureCategory, OperationFailure, ToolName};
+use super::{
+    InvalidToolset, InvalidToolsetDefinition, InvalidToolsetVersion, Toolset, ToolsetDefinition,
+    ToolsetVersion,
+};
+use crate::tool::{
+    FailureCategory, InvalidToolDefinition, OperationFailure, Tool, ToolDefinition, ToolName,
+};
 
 #[derive(Deserialize, JsonSchema, Serialize)]
 struct EchoParameters {
@@ -13,7 +18,7 @@ struct EchoParameters {
 }
 
 struct EchoTool {
-    definition: tog::conversation::ToolDefinition,
+    definition: ToolDefinition,
 }
 
 impl EchoTool {
@@ -28,13 +33,11 @@ impl EchoTool {
     }
 }
 
-impl ToolDefinition for EchoTool {
-    fn definition(&self) -> &tog::conversation::ToolDefinition {
+impl Tool for EchoTool {
+    fn definition(&self) -> &ToolDefinition {
         &self.definition
     }
-}
 
-impl Tool for EchoTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -56,7 +59,7 @@ impl Tool for EchoTool {
 }
 
 struct GreetingTool {
-    definition: tog::conversation::ToolDefinition,
+    definition: ToolDefinition,
 }
 
 impl GreetingTool {
@@ -71,13 +74,11 @@ impl GreetingTool {
     }
 }
 
-impl ToolDefinition for GreetingTool {
-    fn definition(&self) -> &tog::conversation::ToolDefinition {
+impl Tool for GreetingTool {
+    fn definition(&self) -> &ToolDefinition {
         &self.definition
     }
-}
 
-impl Tool for GreetingTool {
     fn execute<'execute>(
         &'execute self,
         arguments: Value,
@@ -90,8 +91,8 @@ fn tool_definition(
     name: &str,
     description: String,
     parameters: schemars::Schema,
-) -> tog::conversation::ToolDefinition {
-    tog::conversation::ToolDefinition::try_new(
+) -> ToolDefinition {
+    ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
         Some(description),
         parameters,
@@ -108,55 +109,75 @@ fn named_tool(name: &str) -> Box<dyn Tool> {
     }
 }
 
-fn echo_provider(provenance: Vec<String>) -> Box<dyn ToolProvider> {
-    struct SingleToolProvider {
-        provenance: Vec<String>,
-    }
-
-    impl ToolProvider for SingleToolProvider {
-        fn tools<'discovery>(
-            &'discovery self,
-        ) -> BoxFuture<'discovery, Result<Toolset, DiscoveryError>> {
-            async move { Toolset::try_new(vec![named_tool("echo")], self.provenance.clone()) }
-                .boxed()
-        }
-    }
-
-    Box::new(SingleToolProvider { provenance })
+#[test]
+fn toolset_versions_reject_blank_values() {
+    assert_eq!(
+        ToolsetVersion::try_new("  ".to_owned()),
+        Err(InvalidToolsetVersion::EmptyVersion)
+    );
+    assert!(serde_json::from_str::<ToolsetVersion>("\" \"").is_err());
 }
 
-fn greeting_provider(provenance: Vec<String>) -> Box<dyn ToolProvider> {
-    struct SingleToolProvider {
-        provenance: Vec<String>,
-    }
-
-    impl ToolProvider for SingleToolProvider {
-        fn tools<'discovery>(
-            &'discovery self,
-        ) -> BoxFuture<'discovery, Result<Toolset, DiscoveryError>> {
-            async move { Toolset::try_new(vec![named_tool("greet")], self.provenance.clone()) }
-                .boxed()
-        }
-    }
-
-    Box::new(SingleToolProvider { provenance })
+#[test]
+fn toolset_versions_preserve_the_supplied_value() {
+    let version = ToolsetVersion::try_new(" v1 ".to_owned()).expect("the version should be valid");
+    assert_eq!(version.as_str(), " v1 ");
 }
 
-fn duplicate_name_provider() -> Box<dyn ToolProvider> {
-    struct DuplicateNameProvider;
+#[test]
+fn a_toolset_definition_round_trips_its_version_and_definitions() {
+    let definition = ToolsetDefinition::new(
+        ToolsetVersion::try_new("toolset_test".to_owned()).expect("the version should be valid"),
+        vec![tool_definition(
+            "echo",
+            "Echo a message.".to_owned(),
+            json_schema!({ "type": "object" }),
+        )],
+    );
 
-    impl ToolProvider for DuplicateNameProvider {
-        fn tools<'discovery>(
-            &'discovery self,
-        ) -> BoxFuture<'discovery, Result<Toolset, DiscoveryError>> {
-            async move {
-                Toolset::try_new(vec![named_tool("echo"), named_tool("echo")], Vec::new())
-            }
-            .boxed()
-        }
-    }
+    let restored: ToolsetDefinition = serde_json::from_value(
+        serde_json::to_value(&definition).expect("the definition should serialize"),
+    )
+    .expect("the definition should deserialize");
+    assert_eq!(restored, definition);
+    assert_eq!(
+        restored.version(),
+        &ToolsetVersion::try_new("toolset_test".to_owned()).expect("the version should be valid")
+    );
+    assert_eq!(restored.tools().len(), 1);
+    assert_eq!(restored.tools()[0].name().as_str(), "echo");
+}
 
-    Box::new(DuplicateNameProvider)
+#[test]
+fn an_empty_toolset_definition_is_valid_and_round_trips() {
+    let definition = ToolsetDefinition::new(
+        ToolsetVersion::try_new("toolset_empty".to_owned()).expect("the version should be valid"),
+        Vec::new(),
+    );
+    definition
+        .ensure_valid()
+        .expect("an empty toolset definition should be valid");
+    assert!(definition.describe().starts_with("vtoolset_empty: "));
+}
+
+#[test]
+fn a_toolset_definition_rejects_an_invalid_deserialized_tool() {
+    let definition: ToolsetDefinition = serde_json::from_value(serde_json::json!({
+        "version": "toolset_test",
+        "tools": [{
+            "name": "shell",
+            "description": "   ",
+            "inputSchema": { "type": "object" }
+        }]
+    }))
+    .expect("the toolset definition should deserialize");
+
+    assert_eq!(
+        definition.ensure_valid(),
+        Err(InvalidToolsetDefinition::Definition(
+            InvalidToolDefinition::EmptyDescription
+        ))
+    );
 }
 
 #[test]
@@ -220,31 +241,28 @@ fn a_toolset_version_ignores_provenance_order_and_duplicates() {
 fn a_toolset_rejects_duplicate_names() {
     assert!(matches!(
         Toolset::try_new(vec![named_tool("echo"), named_tool("echo")], Vec::new()),
-        Err(DiscoveryError::DuplicateToolName { name }) if name.as_str() == "echo"
+        Err(InvalidToolset::DuplicateToolName { name }) if name.as_str() == "echo"
     ));
 }
 
 #[test]
 fn a_toolset_rejects_an_invalid_definition() {
-    let invalid_definition: tog::conversation::ToolDefinition =
-        serde_json::from_value(serde_json::json!({
-            "name": "echo",
-            "description": "   ",
-            "inputSchema": { "type": "object" }
-        }))
-        .expect("the invalid definition should deserialize");
+    let invalid_definition: ToolDefinition = serde_json::from_value(serde_json::json!({
+        "name": "echo",
+        "description": "   ",
+        "inputSchema": { "type": "object" }
+    }))
+    .expect("the invalid definition should deserialize");
 
     struct WrappedTool {
-        definition: tog::conversation::ToolDefinition,
-    }
-
-    impl ToolDefinition for WrappedTool {
-        fn definition(&self) -> &tog::conversation::ToolDefinition {
-            &self.definition
-        }
+        definition: ToolDefinition,
     }
 
     impl Tool for WrappedTool {
+        fn definition(&self) -> &ToolDefinition {
+            &self.definition
+        }
+
         fn execute<'execute>(
             &'execute self,
             _arguments: Value,
@@ -258,7 +276,7 @@ fn a_toolset_rejects_an_invalid_definition() {
             vec![Box::new(WrappedTool { definition: invalid_definition })],
             Vec::new(),
         ),
-        Err(DiscoveryError::InvalidDefinition { name, reason })
+        Err(InvalidToolset::InvalidDefinition { name, reason })
             if name.as_str() == "echo" && reason == "tool description must not be empty"
     ));
 }
@@ -289,132 +307,88 @@ fn an_empty_toolset_is_valid_and_has_a_version() {
     let toolset =
         Toolset::try_new(Vec::new(), Vec::new()).expect("an empty toolset should be valid");
     assert_eq!(toolset.tools().count(), 0);
+    assert_eq!(toolset.definition().tools().len(), 0);
     assert!(toolset.version().as_str().starts_with("toolset_"));
 }
 
 #[test]
-fn a_toolset_declares_immediate_conversation_tools_with_its_version() {
+fn a_toolset_exposes_its_definition() {
     let toolset = Toolset::try_new(vec![named_tool("echo")], Vec::new())
         .expect("the toolset should be valid");
-    let declaration = toolset.declaration();
+    let definition = toolset.definition();
 
-    assert_eq!(declaration.version().as_str(), toolset.version().as_str());
-    assert_eq!(declaration.tools().len(), 1);
-    assert_eq!(declaration.tools()[0].definition().name().as_str(), "echo");
-    assert!(
-        declaration.tools()[0].availability() == tog::conversation::ToolAvailability::Immediate
-    );
+    assert_eq!(definition.version(), toolset.version());
+    assert_eq!(definition.tools().len(), 1);
+    assert_eq!(definition.tools()[0].name().as_str(), "echo");
 }
 
-#[tokio::test]
-async fn a_composite_provider_combines_toolsets_from_different_providers() {
-    let composite = CompositeToolProvider::new(vec![
-        echo_provider(Vec::new()),
-        greeting_provider(Vec::new()),
-    ]);
-    let toolset = composite
-        .tools()
-        .await
-        .expect("the composite discovery should succeed");
+#[test]
+fn combining_toolsets_preserves_tools_and_provenance() {
+    let first = Toolset::try_new(vec![named_tool("echo")], vec!["commit-abc123".to_owned()])
+        .expect("the first toolset should be valid");
+    let second = Toolset::try_new(vec![named_tool("greet")], vec!["commit-def456".to_owned()])
+        .expect("the second toolset should be valid");
 
-    let names = toolset
+    let combined =
+        Toolset::try_combine(vec![first, second]).expect("the combination should be valid");
+    let names = combined
         .tools()
         .map(|tool| tool.definition().name().as_str())
         .collect::<Vec<_>>();
     assert_eq!(names, ["echo", "greet"]);
-}
+    assert_eq!(combined.definition().tools().len(), 2);
 
-#[tokio::test]
-async fn a_composite_provider_version_is_independent_of_provider_order() {
-    let first = CompositeToolProvider::new(vec![
-        echo_provider(Vec::new()),
-        greeting_provider(Vec::new()),
-    ]);
-    let second = CompositeToolProvider::new(vec![
-        greeting_provider(Vec::new()),
-        echo_provider(Vec::new()),
-    ]);
-
-    let first_toolset = first
-        .tools()
-        .await
-        .expect("the first composite should succeed");
-    let second_toolset = second
-        .tools()
-        .await
-        .expect("the second composite should succeed");
-    assert_eq!(first_toolset.version(), second_toolset.version());
-}
-
-#[tokio::test]
-async fn a_composite_provider_preserves_constituent_provenance() {
-    let composite = CompositeToolProvider::new(vec![
-        echo_provider(vec!["commit-abc123".to_owned()]),
-        greeting_provider(vec!["commit-def456".to_owned()]),
-    ]);
-    let toolset = composite
-        .tools()
-        .await
-        .expect("the composite should succeed");
-
-    let regrouped = CompositeToolProvider::new(vec![
-        greeting_provider(vec!["commit-def456".to_owned()]),
-        echo_provider(vec!["commit-abc123".to_owned()]),
-    ]);
-    assert_eq!(
-        toolset.version(),
-        regrouped
-            .tools()
-            .await
-            .expect("the regrouped composite should succeed")
-            .version(),
-        "regrouping providers preserves the combined version"
-    );
-    let without_provenance = CompositeToolProvider::new(vec![
-        echo_provider(Vec::new()),
-        greeting_provider(Vec::new()),
-    ]);
+    let without_provenance = Toolset::try_combine(vec![
+        Toolset::try_new(vec![named_tool("echo")], Vec::new())
+            .expect("the toolset should be valid"),
+        Toolset::try_new(vec![named_tool("greet")], Vec::new())
+            .expect("the toolset should be valid"),
+    ])
+    .expect("the combination without provenance should be valid");
     assert_ne!(
-        toolset.version(),
-        without_provenance
-            .tools()
-            .await
-            .expect("the composite without provenance should succeed")
-            .version(),
-        "preserved constituent provenance changes the derived version"
+        combined.version(),
+        without_provenance.version(),
+        "preserved constituent provenance changes the combined version"
     );
 }
 
-#[tokio::test]
-async fn a_composite_provider_rejects_duplicate_names_across_members() {
-    let composite =
-        CompositeToolProvider::new(vec![echo_provider(Vec::new()), duplicate_name_provider()]);
+#[test]
+fn combining_toolsets_is_independent_of_order() {
+    let echo = Toolset::try_new(vec![named_tool("echo")], vec!["commit-abc123".to_owned()])
+        .expect("the toolset should be valid");
+    let greet = Toolset::try_new(vec![named_tool("greet")], vec!["commit-def456".to_owned()])
+        .expect("the toolset should be valid");
+
+    let first = Toolset::try_combine(vec![echo, greet]).expect("the combination should be valid");
+    let second = Toolset::try_combine(vec![
+        Toolset::try_new(vec![named_tool("greet")], vec!["commit-def456".to_owned()])
+            .expect("the toolset should be valid"),
+        Toolset::try_new(vec![named_tool("echo")], vec!["commit-abc123".to_owned()])
+            .expect("the toolset should be valid"),
+    ])
+    .expect("the combination should be valid");
+    assert_eq!(first.version(), second.version());
+}
+
+#[test]
+fn combining_toolsets_rejects_duplicate_names_across_members() {
+    let first = Toolset::try_new(vec![named_tool("echo")], Vec::new())
+        .expect("the toolset should be valid");
+    let second = Toolset::try_new(vec![named_tool("echo")], Vec::new())
+        .expect("the toolset should be valid");
 
     assert!(matches!(
-        composite.tools().await,
-        Err(DiscoveryError::DuplicateToolName { name }) if name.as_str() == "echo"
+        Toolset::try_combine(vec![first, second]),
+        Err(InvalidToolset::DuplicateToolName { name }) if name.as_str() == "echo"
     ));
 }
 
-#[tokio::test]
-async fn a_composite_provider_propagates_a_member_failure() {
-    let composite = CompositeToolProvider::new(vec![
-        greeting_provider(Vec::new()),
-        duplicate_name_provider(),
-    ]);
-
-    assert!(matches!(
-        composite.tools().await,
-        Err(DiscoveryError::DuplicateToolName { name }) if name.as_str() == "echo"
-    ));
-}
-
-#[tokio::test]
-async fn an_empty_composite_provider_discovers_an_empty_toolset() {
-    let composite = CompositeToolProvider::new(Vec::new());
-    let toolset = composite
-        .tools()
-        .await
-        .expect("the empty composite should succeed");
-    assert_eq!(toolset.tools().count(), 0);
+#[test]
+fn combining_empty_toolsets_produces_an_empty_toolset() {
+    let combined = Toolset::try_combine(vec![
+        Toolset::try_new(Vec::new(), Vec::new()).expect("an empty toolset should be valid"),
+        Toolset::try_new(Vec::new(), Vec::new()).expect("an empty toolset should be valid"),
+    ])
+    .expect("combining empty toolsets should be valid");
+    assert_eq!(combined.tools().count(), 0);
 }

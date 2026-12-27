@@ -7,13 +7,14 @@ use futures_util::StreamExt;
 
 use tog::conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ConversationEventPersistence, ConversationId, FailureCategory, ModelContinuation, ModelOutcome,
-    ModelRequest, ModelResponse, OperationFailure, ToolOutcome, ToolRequest, ToolResponse, TurnEnd,
-    TurnOutcome, TurnStart, User, UserContent, latest_tools,
+    ConversationEventPersistence, ConversationId, ModelContinuation, ModelOutcome, ModelRequest,
+    ModelResponse, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User,
+    UserContent, latest_tools,
 };
 use tog::conversation_store::ConversationStore;
 use tog::model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, TurnInput};
-use tog_context::toolset::{ToolProvider, Toolset};
+use tog::tool::{FailureCategory, OperationFailure};
+use tog::toolset::Toolset;
 
 pub type ConversationSessionResult<T> = Result<T, Box<dyn Error>>;
 
@@ -28,7 +29,7 @@ pub struct ConversationSession<Store: ConversationStore> {
     conversation_id: ConversationId,
     conversation_store: Store,
     model_driver: Box<dyn ModelDriver>,
-    tool_provider: Box<dyn ToolProvider>,
+    toolset: Toolset,
     expected_head: Cell<Option<ConversationEventId>>,
 }
 
@@ -36,13 +37,13 @@ impl<Store: ConversationStore> ConversationSession<Store> {
     pub fn create(
         conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
-        tool_provider: Box<dyn ToolProvider>,
+        toolset: Toolset,
     ) -> Self {
         Self {
             conversation_id: ConversationId::new(),
             conversation_store,
             model_driver,
-            tool_provider,
+            toolset,
             expected_head: Cell::new(None),
         }
     }
@@ -51,7 +52,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         conversation_id: ConversationId,
         conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
-        tool_provider: Box<dyn ToolProvider>,
+        toolset: Toolset,
     ) -> ConversationSessionResult<Self> {
         let conversation = conversation_store.get(conversation_id)?;
         let expected_head = conversation.events().last().map(|event| event.id());
@@ -59,7 +60,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
             conversation_id,
             conversation_store,
             model_driver,
-            tool_provider,
+            toolset,
             expected_head: Cell::new(expected_head),
         })
     }
@@ -97,17 +98,16 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         let mut continuation_rounds = 0_u32;
 
         loop {
-            let toolset = self.tool_provider.tools().await?;
-            let declaration = toolset.declaration();
+            let toolset_definition = self.toolset.definition();
             let conversation = self.load()?;
             let should_emit_tools = match latest_tools(conversation.events()) {
-                None => !declaration.tools().is_empty(),
-                Some(effective) => effective.version() != declaration.version(),
+                None => !toolset_definition.tools().is_empty(),
+                Some(effective) => effective.version() != toolset_definition.version(),
             };
             if should_emit_tools {
-                self.append(vec![
-                    self.complete_event(ConversationEventPayload::Tools(declaration)),
-                ])?;
+                self.append(vec![self.complete_event(ConversationEventPayload::Tools(
+                    toolset_definition.clone(),
+                ))])?;
             }
             let conversation = self.load()?;
             let input_through = self.head()?;
@@ -287,7 +287,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
             }
 
             for (tool_request_id, request) in &tool_requests {
-                let outcome = resolve_tool_request(&toolset, request).await;
+                let outcome = resolve_tool_request(&self.toolset, request).await;
                 self.append(vec![self.complete_event(
                     ConversationEventPayload::ToolResponse(ToolResponse::new(
                         *tool_request_id,

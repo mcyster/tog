@@ -121,7 +121,9 @@ impl ConversationEventPayload {
             }
             Self::Automation(event) => format!("automation {}", event.describe()),
             Self::Context(event) => format!("context {}", event.describe()),
-            Self::Tools(tools) => format!("tools {}", tools.describe()),
+            Self::Tools(toolset_definition) => {
+                format!("tools {}", toolset_definition.describe())
+            }
         }
     }
 
@@ -156,7 +158,7 @@ impl ConversationEventPayload {
             Self::Context(event) => event
                 .ensure_valid()
                 .map_err(InvalidConversationEvent::Context),
-            Self::Tools(tools) => tools
+            Self::Tools(toolset_definition) => toolset_definition
                 .ensure_valid()
                 .map_err(InvalidConversationEvent::Tools),
         }

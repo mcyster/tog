@@ -9,13 +9,12 @@ use serde_json::{Map, Value, json};
 
 use tog::conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
-    ConversationEventPayload, ConversationHistory, ConversationId, FailureCategory,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart, User,
-    UserContent,
+    ConversationEventPayload, ConversationHistory, ConversationId, ModelContinuation, ModelData,
+    ModelId, ModelOutcome, ModelRequest, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome,
+    ToolRequest, ToolResponse, TurnStart, User, UserContent,
 };
-use tog::conversation::{ToolDefinition, ToolName};
 use tog::model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
+use tog::tool::{FailureCategory, ToolDefinition, ToolName};
 
 use super::{
     ModelDriverEvent, OpenAiError, OpenAiModelDriver, ResponseByteStream,

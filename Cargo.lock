@@ -1507,6 +1507,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "time",
  "uuid",
 ]
@@ -1534,15 +1535,6 @@ dependencies = [
 [[package]]
 name = "tog-context"
 version = "0.1.0"
-dependencies = [
- "futures-util",
- "schemars",
- "serde",
- "serde_json",
- "sha2",
- "tog",
- "tokio",
-]
 
 [[package]]
 name = "tog-driver-gemini-interactions"
@@ -1600,7 +1592,6 @@ dependencies = [
  "schemars",
  "serde_json",
  "tog",
- "tog-context",
  "tog-store-local",
  "tog-tools",
  "tokio",
@@ -1631,7 +1622,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tog",
- "tog-context",
  "tokio",
  "uuid",
 ]

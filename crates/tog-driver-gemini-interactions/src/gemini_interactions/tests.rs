@@ -12,8 +12,8 @@ use tog::conversation::{
     ConversationEventPersistence, ConversationHistory, ConversationId, ModelId, ModelOutcome,
     ModelRequest, ModelSource, ModelSpecificEvent, ProviderId, TurnStart, User, UserContent,
 };
-use tog::conversation::{ToolDefinition, ToolName};
 use tog::model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
+use tog::tool::{ToolDefinition, ToolName};
 
 pub(super) fn conversation_event(
     conversation_id: ConversationId,
@@ -339,7 +339,7 @@ async fn an_early_http_failure_produces_a_failed_terminal() {
             if matches!(
                 response.outcome(),
                 ModelOutcome::Failed { failure }
-                    if failure.category() == tog::conversation::FailureCategory::Authentication
+                    if failure.category() == tog::tool::FailureCategory::Authentication
             )
     ));
     assert!(model_events.next().await.is_none());
