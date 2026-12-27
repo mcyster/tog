@@ -214,6 +214,31 @@ fn different_key_namespaces_cannot_collide() {
 }
 
 #[test]
+fn namespaces_that_collide_when_only_unsafe_namespaces_are_encoded_stay_independent() {
+    let store = temporary_store();
+    let unsafe_namespace_key = TestSessionKey::new("/", "value");
+    let hex_lookalike_key = TestSessionKey::new("2f", "value");
+    let unsafe_session = Session::selecting(ConversationId::new());
+    let lookalike_session = Session::selecting(ConversationId::new());
+    store
+        .save(&unsafe_namespace_key, &unsafe_session)
+        .expect("the unsafe namespace should save");
+    store
+        .save(&hex_lookalike_key, &lookalike_session)
+        .expect("the lookalike namespace should save");
+    assert_eq!(
+        store
+            .get(&unsafe_namespace_key)
+            .expect("get should succeed"),
+        Some(unsafe_session)
+    );
+    assert_eq!(
+        store.get(&hex_lookalike_key).expect("get should succeed"),
+        Some(lookalike_session)
+    );
+}
+
+#[test]
 fn an_independent_session_key_implementation_works_without_store_changes() {
     let store = temporary_store();
     let session = Session::selecting(ConversationId::new());

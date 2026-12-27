@@ -31,7 +31,7 @@ impl FileSessionStore {
     fn session_directory(&self, key: &dyn SessionKey) -> PathBuf {
         self.root_directory
             .join(SESSIONS_DIRECTORY_NAME)
-            .join(safe_component(key.namespace()))
+            .join(hex_encode(key.namespace().as_bytes()))
             .join(hex_encode(key.value().as_bytes()))
     }
 
@@ -64,18 +64,6 @@ impl SessionStore for FileSessionStore {
         let encoded = serde_json::to_vec(session).map_err(io::Error::other)?;
         atomic_write(&session_directory, SESSION_FILE_NAME, &encoded)?;
         Ok(())
-    }
-}
-
-fn safe_component(text: &str) -> String {
-    if !text.is_empty()
-        && text.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
-        })
-    {
-        text.to_owned()
-    } else {
-        hex_encode(text.as_bytes())
     }
 }
 

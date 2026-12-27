@@ -62,19 +62,20 @@ impl CommandLine {
                 let user_prompt: UserPrompt = arguments.user_prompt_words.join(" ").parse()?;
                 let verbosity = arguments.verbosity;
                 let event_store = FileConversationStore::new(data_directory.clone())?;
-                let session_store = FileSessionStore::new(data_directory)?;
-                let session_key = UnixSessionKey::try_from_process()?;
-                let current_selection = session_store
-                    .get(&session_key)?
-                    .and_then(|session| session.current_conversation_id);
-                let (address_conversation, persist_selection) = if arguments.new {
-                    (None, true)
+                let (address_conversation, session_key) = if arguments.new {
+                    (None, Some(UnixSessionKey::try_from_process()?))
                 } else if let Some(conversation_id) = arguments.conversation {
-                    (Some(conversation_id), false)
-                } else if let Some(conversation_id) = current_selection {
-                    (Some(conversation_id), false)
+                    (Some(conversation_id), None)
                 } else {
-                    (None, true)
+                    let session_store = FileSessionStore::new(data_directory.clone())?;
+                    let session_key = UnixSessionKey::try_from_process()?;
+                    match session_store
+                        .get(&session_key)?
+                        .and_then(|session| session.current_conversation_id)
+                    {
+                        Some(conversation_id) => (Some(conversation_id), None),
+                        None => (None, Some(session_key)),
+                    }
                 };
                 let model = match arguments.model {
                     Some(model) => model,
@@ -119,7 +120,8 @@ impl CommandLine {
                 };
                 conversation_session
                     .add_user_request(vec![UserContent::Text(user_prompt.text().to_owned())])?;
-                if persist_selection {
+                if let Some(session_key) = session_key {
+                    let session_store = FileSessionStore::new(data_directory)?;
                     let session = Session::selecting(conversation_session.id());
                     session_store.save(&session_key, &session)?;
                 }

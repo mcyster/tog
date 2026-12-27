@@ -2063,6 +2063,46 @@ fn conversation_resume_makes_an_existing_conversation_current() {
 }
 
 #[test]
+fn an_explicit_conversation_turn_does_not_require_session_state() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_first",
+            assistant_text: "First",
+        },
+        MockResponse::Success {
+            response_id: "resp_explicit",
+            assistant_text: "Explicit",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+
+    let first_output = configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    let conversation_id = reported_conversation_id(&first_output.stderr);
+    std::fs::remove_dir_all(data_directory.join("sessions"))
+        .expect("the sessions directory should be removed");
+
+    let explicit_output = configured_command(&server, &data_directory)
+        .args([
+            ":turn",
+            "--conversation",
+            &conversation_id,
+            "Explicit question",
+        ])
+        .output()
+        .expect("the explicit turn should run");
+    assert!(explicit_output.status.success());
+    assert_eq!(
+        reported_conversation_id(&explicit_output.stderr),
+        conversation_id,
+        "an explicit conversation turn must work without any session state"
+    );
+    server.finish();
+}
+
+#[test]
 fn log_without_an_identifier_dumps_the_current_conversation() {
     let server = MockOpenAiServer::start(vec![MockResponse::Success {
         response_id: "resp_log",
