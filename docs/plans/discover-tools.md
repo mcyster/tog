@@ -4,9 +4,10 @@ A tool can be available throughout a conversation and still require approval
 for a particular call. Listing a tool never grants permission to execute it.
 The surface that receives the request owns that decision at runtime.
 
-This plan is implemented. The `tog` crate organizes tools into two sibling
-modules that depend only on each other, never on conversations or model
-drivers: `tog::tool` holds an individual tool, its MCP-conforming
+The initial toolset design is implemented. The `tog` crate organizes tools into two sibling
+modules. `tog::toolset` depends on `tog::tool`. Neither depends on conversations
+or model drivers.
+`tog::tool` holds an individual tool, its MCP-conforming
 `ToolDefinition`, `ToolName`, and the failure type a tool returns; `tog::toolset`
 holds the versioned `Toolset`, the portable `ToolsetDefinition`, and
 construction and composition. Stored conversations are not migrated and no
@@ -202,7 +203,35 @@ and no new policy engine were required.
   this change does not implement either, and discovery tools that operate on
   toolsets are not implemented.
 
+## Agreed follow-up on version ownership
+
+Move version derivation and duplicate-name checks from `Toolset` to
+`ToolsetDefinition`. A caller with only the definitions should be able to
+construct a valid toolset description without executable tools or a
+caller-supplied version. `Toolset` should delegate to that same constructor.
+
+On deserialization, reject duplicate names and a recorded version that
+disagrees with the definitions. Test both cases alongside the existing
+order and composition tests.
+
 ## Future direction
+
+### Should Tog map tool definitions at the MCP boundary?
+
+Today Tog serializes `ToolDefinition` directly as an MCP `Tool`. This keeps
+one representation, but the core type also carries MCP metadata and unknown
+fields so they survive a round trip.
+
+When implementing an MCP integration, compare that approach with an explicit
+mapping between Tog's definition and an MCP descriptor. Check whether the
+mapping simplifies native tools and model drivers enough to justify a second
+representation. Decide where to retain MCP-only fields and whether a change
+to those fields should change the toolset version recorded in a conversation.
+
+Keep the existing MCP compatibility tests as acceptance criteria for either
+approach. Leave the mapping decision open until we have a concrete integration.
+
+### Discovery and refresh
 
 Toolset discovery and refresh may become explicit operations. External sources
 such as MCP servers and GitHub configurations can change independently of a
@@ -212,6 +241,8 @@ conversation and record resulting toolset changes.
 Refresh should be an explicit, observable operation that can be initiated by a
 human, agent, or automation. It is not implemented in this change; no refresh,
 refresh policies, or additional abstractions to support refresh are introduced.
+
+### Implementation versioning
 
 Implementation versioning may also be reflected in the toolset version. An
 implementation can change without its tool definitions changing — for example,
