@@ -37,7 +37,7 @@ the portable conversation and event model, the model-driver interface, asset
 definitions, the storage contracts, and the `tool` and `toolset` modules: an
 individual tool with its MCP-conforming definition, and the immutable versioned
 toolset. `tog-context` supplies the environment; `tog-engine` executes
-conversations; `tog-tools` and `tog-store-local` hold concrete tool and
+conversations; `tog-tool-shell` and `tog-store-local` hold concrete tool and
 filesystem-store implementations; and `tog-cli` composes the `tog` executable.
 Each model-driver provider lives in its own crate: `tog-driver-openai` for the
 OpenAI Responses API, `tog-driver-openrouter-completions` for OpenRouter's

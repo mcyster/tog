@@ -21,7 +21,7 @@ tog-driver-openrouter-completions = { path = "../tog-driver-openrouter-completio
 tog-driver-openrouter-responses = { path = "../tog-driver-openrouter-responses" }
 tog-engine = { path = "../tog-engine" }
 tog-store-local = { path = "../tog-store-local" }
-tog-tools = { path = "../tog-tools" }
+tog-tool-shell = { path = "../tog-tool-shell" }
 tokio = { version = "1.47", features = ["io-util", "macros", "process", "rt", "time"] }
 
 [dev-dependencies]

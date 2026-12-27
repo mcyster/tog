@@ -9,13 +9,13 @@ Mark accepted independent execution for phase 1, optional shell context selectio
 for phase 2, and memory-first output that spills to temporary disk storage.
 Phase 1 is implemented: it replaces the former `shell` tool with the
 `shell_execute`, `shell_wait`, `shell_cancel`, and `stream_read` tools in
-`crates/tog-tools/src/shell.rs`. The [tool documentation](../tools.md)
+`crates/tog-tool-shell/src/shell.rs`. The [tool documentation](../tools.md)
 describes the implemented contracts and lifecycle. Phase 1 contracts below
 reflect the implemented behavior, including decisions recorded during
 implementation. Phase 2 (shell contexts) and phase 3 (stdin) remain proposals
 for review.
 
-The former [shell implementation](../../crates/tog-tools/src/shell.rs) started
+The former [shell implementation](../../crates/tog-tool-shell/src/shell.rs) started
 `/bin/sh -c`, drained both output pipes, retained at most 64 KiB per stream, and
 returned when execution finished or timed out. The new tools replace that tool
 and its registration rather than offering a second competing shell tool.
@@ -285,7 +285,7 @@ for timeout or cancellation.
 - Retention, shutdown, and cleanup policies are documented and tested.
 
 The criteria are met by phase 1. The behavioral tests live in
-`crates/tog-tools/src/shell/`, and the policies are documented in the
+`crates/tog-tool-shell/src/shell/`, and the policies are documented in the
 [tool documentation](../tools.md).
 
 Keep process control, stream storage, and tool adapters focused. Reuse existing

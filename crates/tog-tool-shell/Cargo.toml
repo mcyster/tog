@@ -1,6 +1,6 @@
 [package]
-name = "tog-tools"
-description = "Concrete tool implementations"
+name = "tog-tool-shell"
+description = "Shell tool implementations, their shared services, and execution state"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

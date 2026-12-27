@@ -24,7 +24,7 @@ use tog::model_driver::{
 use tog::tool::{FailureCategory, OperationFailure, Tool, ToolDefinition, ToolName};
 use tog::toolset::Toolset;
 use tog_store_local::FileConversationStore;
-use tog_tools::ShellToolset;
+use tog_tool_shell::ShellToolset;
 
 fn source() -> ModelSource {
     ModelSource::new(

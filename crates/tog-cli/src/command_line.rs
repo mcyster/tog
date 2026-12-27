@@ -20,7 +20,7 @@ use tog_driver_openrouter_completions::OpenRouterCompletionsModelDriver;
 use tog_driver_openrouter_responses::OpenRouterResponsesModelDriver;
 use tog_engine::{ConversationSession, ConversationSessionProgress, ConversationSessionResult};
 use tog_store_local::{ConversationEventRecord, FileAssetStore, FileConversationStore};
-use tog_tools::ShellToolset;
+use tog_tool_shell::ShellToolset;
 
 #[derive(Debug, Parser)]
 #[command(

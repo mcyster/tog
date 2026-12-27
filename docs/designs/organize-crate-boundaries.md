@@ -22,7 +22,7 @@ extracted engine with explicitly supplied implementations. See the current
 | `tog-driver-gemini-interactions` | The Gemini Interactions-API model-driver provider |
 | `tog-context` | Environment, session, workspace, and toolset; resolving the context and capabilities available for work |
 | `tog-engine` | Executing conversations: invoking models, dispatching tools, recording results, and coordinating lifecycle, cancellation, and retries |
-| `tog-tools` | Concrete tool implementations |
+| `tog-tool-shell` | Concrete shell tool implementations sharing a shell service |
 | `tog-store-local` | Filesystem implementations of storage interfaces |
 | `tog-cli` | Command-line interaction, commands, configuration, and application composition |
 | `tog-agent-server` | REST interface and server application composition |
@@ -65,7 +65,7 @@ filesystem store implicitly or require callers to depend on CLI code to use it.
 
 Tool definitions carried by conversation events remain owned by `tog`.
 The toolset assembles those definitions and resolves available tools; concrete
-implementations live in `tog-tools`. If the toolset holds executable tools,
+implementations live in `tog-tool-shell`. If the toolset holds executable tools,
 place their execution interface in `tog-context` alongside it. Settle the
 minimal interface when implementing this boundary rather than introducing a
 general plugin framework.

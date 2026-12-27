@@ -1527,7 +1527,7 @@ dependencies = [
  "tog-driver-openrouter-responses",
  "tog-engine",
  "tog-store-local",
- "tog-tools",
+ "tog-tool-shell",
  "tokio",
  "uuid",
 ]
@@ -1593,7 +1593,7 @@ dependencies = [
  "serde_json",
  "tog",
  "tog-store-local",
- "tog-tools",
+ "tog-tool-shell",
  "tokio",
  "uuid",
 ]
@@ -1612,7 +1612,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tog-tools"
+name = "tog-tool-shell"
 version = "0.1.0"
 dependencies = [
  "futures-util",
