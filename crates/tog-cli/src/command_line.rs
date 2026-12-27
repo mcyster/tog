@@ -8,7 +8,7 @@ use std::str::FromStr;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use prompt::UserPrompt;
-use tog::asset_store::{AssetMetadata, AssetStore, MimeType};
+use tog::asset_store::{Asset, AssetStore, MimeType};
 use tog::conversation::{
     ConversationEvent, ConversationEventPayload, ConversationId, ModelId, TurnOutcome, UserContent,
 };
@@ -145,20 +145,22 @@ impl CommandLine {
                             None => inferred_mime_type(&add_arguments.source_path)?,
                         };
                         let source = std::fs::File::open(&add_arguments.source_path)?;
-                        let asset_id =
-                            asset_store.add(name, mime_type, Box::new(source) as Box<dyn Read>)?;
-                        let metadata = asset_store.metadata(asset_id)?;
+                        let asset = asset_store.create(
+                            name,
+                            mime_type,
+                            Box::new(source) as Box<dyn Read>,
+                        )?;
                         let standard_output = io::stdout();
                         let mut standard_output = standard_output.lock();
-                        write_asset_metadata(&metadata, &mut standard_output)?;
+                        write_asset_metadata(&asset, &mut standard_output)?;
                         Ok(CommandOutcome::AssetAdded)
                     }
                     AssetCommand::List(_) => {
-                        let metadatas = asset_store.list()?;
+                        let assets = asset_store.list()?;
                         let standard_output = io::stdout();
                         let mut standard_output = standard_output.lock();
-                        for metadata in metadatas {
-                            write_asset_metadata(&metadata, &mut standard_output)?;
+                        for asset in assets {
+                            write_asset_metadata(&asset, &mut standard_output)?;
                         }
                         Ok(CommandOutcome::AssetsListed)
                     }
@@ -222,12 +224,12 @@ fn render_event(event: &ConversationEvent, verbosity: Verbosity) -> io::Result<(
     }
 }
 
-fn write_asset_metadata(metadata: &AssetMetadata, output: &mut impl Write) -> io::Result<()> {
+fn write_asset_metadata(asset: &Asset, output: &mut impl Write) -> io::Result<()> {
     let value = serde_json::json!({
-        "id": metadata.id().to_string(),
-        "name": metadata.name(),
-        "mime_type": metadata.mime_type().as_str(),
-        "byte_size": metadata.byte_size(),
+        "id": asset.id().to_string(),
+        "name": asset.name(),
+        "mime_type": asset.mime_type().as_str(),
+        "byte_size": asset.byte_size(),
     });
     serde_json::to_writer(&mut *output, &value).map_err(io::Error::other)?;
     output.write_all(b"\n")?;

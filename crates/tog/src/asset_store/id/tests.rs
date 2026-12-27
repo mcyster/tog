@@ -3,11 +3,10 @@ use std::str::FromStr;
 use super::{AssetId, InvalidAssetId};
 
 #[test]
-fn asset_identifier_round_trips_through_its_display_and_storage_forms() {
+fn asset_identifier_round_trips_through_its_display_form() {
     let asset_id = AssetId::new();
 
-    assert_eq!(asset_id.to_string(), asset_id.storage_key());
-    let reparsed = AssetId::from_str(&asset_id.storage_key())
+    let reparsed = AssetId::from_str(&asset_id.to_string())
         .expect("the displayed asset identifier should parse back");
     assert_eq!(reparsed, asset_id);
 }
@@ -34,10 +33,7 @@ fn asset_identifier_serializes_to_its_display_representation_and_round_trips() {
     let asset_id = AssetId::new();
 
     let serialized = serde_json::to_value(asset_id).expect("the asset identifier should serialize");
-    assert_eq!(
-        serialized,
-        serde_json::Value::String(asset_id.storage_key())
-    );
+    assert_eq!(serialized, serde_json::Value::String(asset_id.to_string()));
     let deserialized: AssetId =
         serde_json::from_value(serialized).expect("the asset identifier should parse");
     assert_eq!(deserialized, asset_id);

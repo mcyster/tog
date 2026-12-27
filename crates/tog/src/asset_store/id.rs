@@ -15,10 +15,6 @@ impl AssetId {
     pub fn new() -> Self {
         Self(Uuid::now_v7())
     }
-
-    pub fn storage_key(self) -> String {
-        format!("{PREFIX}{}", self.0.simple())
-    }
 }
 
 impl Default for AssetId {
