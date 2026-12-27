@@ -14,7 +14,7 @@ use serde_json::Value;
 #[serde(transparent)]
 pub struct ToolName(String);
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ToolDefinition {
     name: ToolName,
     #[serde(rename = "inputSchema")]

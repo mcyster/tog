@@ -29,7 +29,7 @@ impl ShellToolset {
             Box::new(tools::ShellCancelTool::new(Arc::clone(&service))),
             Box::new(tools::StreamReadTool::new(Arc::clone(&service))),
         ];
-        Toolset::try_new(tools, Vec::new())
+        Toolset::try_new(tools)
     }
 }
 

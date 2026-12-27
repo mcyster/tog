@@ -5,11 +5,10 @@ mod tests;
 
 use serde::{Deserialize, Serialize};
 
-use crate::tool::{InvalidToolDefinition, Tool, ToolDefinition, ToolName};
+use crate::tool::{Tool, ToolDefinition, ToolName};
 
 pub struct Toolset {
     tools: Vec<Box<dyn Tool>>,
-    provenance: Vec<String>,
     definition: ToolsetDefinition,
 }
 
@@ -26,17 +25,11 @@ pub struct ToolsetDefinition {
 #[derive(Debug, Eq, PartialEq)]
 pub enum InvalidToolset {
     DuplicateToolName { name: ToolName },
-    InvalidDefinition { name: ToolName, reason: String },
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum InvalidToolsetVersion {
     EmptyVersion,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub enum InvalidToolsetDefinition {
-    Definition(InvalidToolDefinition),
 }
 
 impl Toolset {

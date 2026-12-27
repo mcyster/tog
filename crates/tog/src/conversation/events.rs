@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::conversation::ConversationId;
-use crate::toolset::{InvalidToolsetDefinition, ToolsetDefinition};
+use crate::toolset::ToolsetDefinition;
 
 pub use automation::{Automation, InvalidAutomation};
 pub use context::{Context, InvalidContext};
@@ -93,5 +93,4 @@ pub enum InvalidConversationEvent {
     ModelSpecificEvent(InvalidModelSpecificEvent),
     Automation(InvalidAutomation),
     Context(InvalidContext),
-    Tools(InvalidToolsetDefinition),
 }

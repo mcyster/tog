@@ -303,7 +303,7 @@ fn shell_toolset() -> Toolset {
 }
 
 fn empty_toolset() -> Toolset {
-    Toolset::try_new(Vec::new(), Vec::new()).expect("an empty toolset should be valid")
+    Toolset::try_new(Vec::new()).expect("an empty toolset should be valid")
 }
 
 #[derive(Clone)]
@@ -356,7 +356,7 @@ impl Tool for ObservingTool {
 }
 
 fn observing_toolset() -> Toolset {
-    Toolset::try_new(vec![Box::new(ObservingTool::new())], Vec::new())
+    Toolset::try_new(vec![Box::new(ObservingTool::new())])
         .expect("the observing toolset should be valid")
 }
 
@@ -627,8 +627,8 @@ async fn multiple_requests_execute_sequentially_in_request_order() {
     let observing_tool = ObservingTool::new();
     let maximum_active = Arc::clone(&observing_tool.maximum_active);
     let executions = Arc::clone(&observing_tool.executions);
-    let toolset = Toolset::try_new(vec![Box::new(observing_tool)], Vec::new())
-        .expect("the toolset should be valid");
+    let toolset =
+        Toolset::try_new(vec![Box::new(observing_tool)]).expect("the toolset should be valid");
     let driver = Arc::new(ScriptedDriver::new(vec![
         vec![
             tool_request("observe", json!({ "order": "first" })),

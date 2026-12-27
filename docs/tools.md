@@ -119,17 +119,14 @@ shell service; the CLI supplies that toolset to each session.
 
 A toolset is constructed from individual tools with `Toolset::try_new`, and
 from other toolsets with `Toolset::try_combine`, making composition a natural
-part of construction. Constructing rejects duplicate names and invalid
-definitions, and derivation is deterministic. Versioning is the responsibility
-of the code supplying and assembling the tools. Individual tools carry no
-version. The toolset derives its version from the complete tool definitions
-and the available provenance (such as a build SHA, a configuration commit SHA,
-or a remote server version), hashed in a canonical format sorted by tool name;
-provenance is sorted and deduplicated, so assembly order and grouping have no
-effect. The shell toolset supplies no provenance, so its version changes only
-when a definition changes. Combining toolsets preserves constituent
-provenance, so the combined version changes when any constituent's definitions
-or provenance change.
+part of construction. Constructing rejects duplicate tool names; the
+collection-level invariant belongs to the toolset. `ToolDefinition` owns the
+validity of an individual definition — construction and deserialization
+enforce its invariants — so the toolset trusts the definitions of its tools.
+Individual tools carry no version. The toolset derives its version
+deterministically from its complete tool definitions, hashed in a canonical
+format sorted by tool name; construction order and composition grouping have
+no effect on the version.
 
 The session is supplied with a Toolset at construction and retains it across
 model invocations. Before an invocation it compares the toolset version with

@@ -261,7 +261,7 @@ fn effective_context_takes_the_latest_value_per_name() {
 #[test]
 fn conversation_rejects_invalid_deserialized_tool_definitions() {
     let conversation_id = ConversationId::new();
-    let conversation_event: ConversationEvent = serde_json::from_value(json!({
+    let error = serde_json::from_value::<ConversationEvent>(json!({
         "conversation_id": conversation_id,
         "id": ConversationEventId::new(),
         "timestamp": "2026-08-22T18:42:31.482Z",
@@ -274,14 +274,12 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
             "outputSchema": { "type": "object" }
         }]
     }))
-    .expect("derived deserialization should construct the conversation event");
-
-    assert_eq!(
-        ConversationHistory::from_events(vec![conversation_event.clone()]),
-        Err(InvalidConversation::InvalidEvent {
-            event_id: conversation_event.id(),
-            reason: "tool description must not be empty".to_owned(),
-        })
+    .expect_err("an invalid tool definition should be rejected on deserialization");
+    assert!(
+        error
+            .to_string()
+            .contains("tool description must not be empty"),
+        "the rejection must identify the invalid tool, was: {error}"
     );
 }
 

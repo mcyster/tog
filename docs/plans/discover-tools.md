@@ -12,16 +12,16 @@ holds the versioned `Toolset`, the portable `ToolsetDefinition`, and
 construction and composition. Stored conversations are not migrated and no
 compatibility code exists for the old tool APIs or event formats.
 
-Two refinements were agreed after this plan was merged: versioning is the
-responsibility of the code that supplies and assembles tools, and the
+Two refinements were agreed after this plan was merged: the toolset version
+derives deterministically from the complete tool definitions, and the
 serialized `ToolDefinition` intentionally conforms to the MCP `Tool` schema,
 making the definition the canonical exchange shape with MCP while model
 drivers retain translation responsibility. Individual tools carry no version,
 and no version attribute exists on `ToolDefinition`. This change adds no
 authorization framework and no MCP server, client, or transport; both remain
 design constraints preserved by the contract. See
-[Future direction](#future-direction) for how discovery and refresh may later
-become explicit operations.
+[Future direction](#future-direction) for how discovery and refresh, and
+implementation versioning, may later become explicit operations.
 
 ## Responsibilities
 
@@ -40,10 +40,13 @@ become explicit operations.
 Concrete implementations construct their toolsets. A toolset is built from
 individual tools with `Toolset::try_new` and from other toolsets with
 `Toolset::try_combine`, so composition is a natural part of construction.
-Construction rejects duplicate names and invalid definitions and derives the
-version deterministically. A concrete tool may itself hold a reference to a
-toolset — for example, discovery tools that operate against another toolset —
-without special support in the `Tool` or `Toolset` contracts.
+`ToolDefinition` owns the validity of an individual definition: construction
+and deserialization enforce its invariants, so a `Toolset` can trust one.
+`Toolset` owns the collection-level invariants, such as unique tool names, and
+derives its version deterministically from its complete definitions. A
+concrete tool may itself hold a reference to a toolset — for example, discovery
+tools that operate against another toolset — without special support in the
+`Tool` or `Toolset` contracts.
 
 ## Runtime authorization
 
@@ -83,12 +86,11 @@ same tool name. Each request still needs a fresh authorization decision.
 
 ## Record toolset changes
 
-Versioning is the responsibility of the code supplying and assembling the
-tools. Individual tools carry no version. A toolset derives its version
-deterministically from the complete definitions and the available provenance
-(such as a build SHA, a configuration commit SHA, or a remote server version),
-hashed in a canonical format sorted by tool name. Assembly order and grouping
-have no effect. Combining toolsets preserves constituent provenance.
+Individual tools carry no version, and `ToolDefinition` owns the invariants
+that make a definition valid. A toolset derives its version deterministically
+from its complete tool definitions, hashed in a canonical format sorted by
+tool name. Construction order and composition grouping have no effect on the
+version.
 
 Before each model invocation, the session compares the retained toolset's
 version with the latest `Tools` event. On change, it appends a `Tools` event
@@ -126,8 +128,7 @@ pub struct ToolsetDefinition {
 }
 
 impl Toolset {
-    pub fn try_new(tools: Vec<Box<dyn Tool>>, provenance: Vec<String>)
-        -> Result<Self, InvalidToolset>;
+    pub fn try_new(tools: Vec<Box<dyn Tool>>) -> Result<Self, InvalidToolset>;
     pub fn try_combine(toolsets: Vec<Toolset>) -> Result<Self, InvalidToolset>;
     pub fn version(&self) -> &ToolsetVersion;
     pub fn tools(&self) -> impl Iterator<Item = &dyn Tool>;
@@ -165,9 +166,10 @@ Implemented in one change:
 2. Removed `ToolProvider` and `CompositeToolProvider`. Toolsets are constructed
    from individual tools and from other toolsets; concrete implementations
    construct their own toolsets (`ShellToolset` builds the shell tools sharing
-   one shell service). Duplicate-name detection, definition validation, and
-   deterministic version derivation from definitions and provenance are
-   preserved.
+   one shell service). Duplicate-name detection and deterministic version
+   derivation from the complete definitions are preserved. `ToolDefinition`
+   owns its own validity, enforced at construction and deserialization, so the
+   toolset trusts its tools' definitions.
 3. The conversation records the portable `ToolsetDefinition`; the session is
    supplied with the corresponding executable `Toolset` and retains it across
    model invocations. Automatic discovery before each invocation is removed.
@@ -181,10 +183,11 @@ and no new policy engine were required.
 ## Verification
 
 - Construct toolsets from individual tools and combine them from other
-  toolsets: empty construction, duplicate name rejection, invalid definition
-  rejection, and missing names are covered in `toolset` and engine tests.
-- Change the definitions or provenance: each change produces one new `Tools`
-  event; regrouping the same tools produces none.
+  toolsets: empty construction, duplicate name rejection, and missing names
+  are covered in `toolset` and engine tests.
+- Change the definitions: each change produces one new `Tools` event;
+  regrouping the same tools and grouping them differently across composition
+  produce none.
 - A session retains its supplied toolset across invocations; reopening a
   conversation with the same toolset records no redundant definition, and
   reopening with a different toolset (including an empty one) records the
@@ -209,3 +212,11 @@ conversation and record resulting toolset changes.
 Refresh should be an explicit, observable operation that can be initiated by a
 human, agent, or automation. It is not implemented in this change; no refresh,
 refresh policies, or additional abstractions to support refresh are introduced.
+
+Implementation versioning may also be reflected in the toolset version. An
+implementation can change without its tool definitions changing — for example,
+a new executable build or a GitHub configuration revision. We may eventually
+want such changes to produce a new toolset version, so the conversation
+records them. This is deferred until a concrete requirement informs the
+design; provenance and implementation versions are not part of the current
+`Toolset`.

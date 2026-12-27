@@ -246,14 +246,16 @@ fn mcp_input_schema_roots_other_than_object_are_rejected() {
         );
     }
 
-    let deserialized: ToolDefinition = serde_json::from_value(serde_json::json!({
+    let deserialization_error = serde_json::from_value::<ToolDefinition>(serde_json::json!({
         "name": "bad_input",
         "inputSchema": { "type": "string" }
     }))
-    .expect("an input schema root with a non-object type should deserialize");
-    assert_eq!(
-        deserialized.ensure_valid(),
-        Err(InvalidToolDefinition::InputSchemaNotObject)
+    .expect_err("a non-object input schema root should be rejected on deserialization");
+    assert!(
+        deserialization_error
+            .to_string()
+            .contains("tool input schema must describe a JSON object"),
+        "the rejection must identify the invalid input schema, was: {deserialization_error}"
     );
 }
 

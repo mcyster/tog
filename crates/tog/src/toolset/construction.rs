@@ -8,20 +8,12 @@ use super::{InvalidToolset, Toolset, ToolsetDefinition, ToolsetVersion};
 use crate::tool::Tool;
 
 impl Toolset {
-    pub fn try_new(
-        tools: Vec<Box<dyn Tool>>,
-        provenance: Vec<String>,
-    ) -> Result<Self, InvalidToolset> {
+    pub fn try_new(tools: Vec<Box<dyn Tool>>) -> Result<Self, InvalidToolset> {
         ensure_unique_names(&tools)?;
-        ensure_valid_definitions(&tools)?;
-        let mut provenance = provenance;
-        provenance.sort();
-        provenance.dedup();
-        let version = derive_version(&tools, &provenance);
+        let version = derive_version(&tools);
         let definitions = tools.iter().map(|tool| tool.definition().clone()).collect();
         Ok(Self {
             tools,
-            provenance,
             definition: ToolsetDefinition {
                 version,
                 tools: definitions,
@@ -31,12 +23,10 @@ impl Toolset {
 
     pub fn try_combine(toolsets: Vec<Toolset>) -> Result<Self, InvalidToolset> {
         let mut tools = Vec::new();
-        let mut provenance = Vec::new();
         for toolset in toolsets {
             tools.extend(toolset.tools);
-            provenance.extend(toolset.provenance);
         }
-        Self::try_new(tools, provenance)
+        Self::try_new(tools)
     }
 }
 
@@ -52,24 +42,7 @@ fn ensure_unique_names(tools: &[Box<dyn Tool>]) -> Result<(), InvalidToolset> {
     Ok(())
 }
 
-fn ensure_valid_definitions(tools: &[Box<dyn Tool>]) -> Result<(), InvalidToolset> {
-    for tool in tools {
-        let definition = tool.definition();
-        crate::tool::ToolDefinition::try_new(
-            definition.name().clone(),
-            definition.description().map(str::to_owned),
-            definition.input_schema().clone(),
-            definition.output_schema().cloned(),
-        )
-        .map_err(|reason| InvalidToolset::InvalidDefinition {
-            name: definition.name().clone(),
-            reason: reason.to_string(),
-        })?;
-    }
-    Ok(())
-}
-
-fn derive_version(tools: &[Box<dyn Tool>], provenance: &[String]) -> ToolsetVersion {
+fn derive_version(tools: &[Box<dyn Tool>]) -> ToolsetVersion {
     let mut definitions = tools
         .iter()
         .map(|tool| {
@@ -85,10 +58,6 @@ fn derive_version(tools: &[Box<dyn Tool>], provenance: &[String]) -> ToolsetVers
         );
         digest.update([0]);
     }
-    for item in provenance {
-        digest.update(item.as_bytes());
-        digest.update([0]);
-    }
     let mut version_text = String::from("toolset_");
     for byte in digest.finalize() {
         version_text.push_str(&format!("{byte:02x}"));
@@ -101,9 +70,6 @@ impl Display for InvalidToolset {
         match self {
             Self::DuplicateToolName { name } => {
                 write!(formatter, "duplicate tool name in the toolset: {name}")
-            }
-            Self::InvalidDefinition { name, reason } => {
-                write!(formatter, "invalid definition for tool {name}: {reason}")
             }
         }
     }

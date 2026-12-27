@@ -158,9 +158,7 @@ impl ConversationEventPayload {
             Self::Context(event) => event
                 .ensure_valid()
                 .map_err(InvalidConversationEvent::Context),
-            Self::Tools(toolset_definition) => toolset_definition
-                .ensure_valid()
-                .map_err(InvalidConversationEvent::Tools),
+            Self::Tools(_) => Ok(()),
         }
     }
 }

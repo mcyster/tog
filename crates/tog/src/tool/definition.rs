@@ -50,6 +50,44 @@ impl<'de> Deserialize<'de> for ToolName {
     }
 }
 
+#[derive(Deserialize)]
+struct ToolDefinitionSchema {
+    name: ToolName,
+    #[serde(rename = "inputSchema")]
+    input_schema: Schema,
+    #[serde(rename = "outputSchema", default)]
+    output_schema: Option<Schema>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default, rename = "_meta")]
+    _meta: Option<BTreeMap<String, Value>>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, Value>,
+}
+
+impl<'de> Deserialize<'de> for ToolDefinition {
+    fn deserialize<DeserializerType>(
+        deserializer: DeserializerType,
+    ) -> Result<Self, DeserializerType::Error>
+    where
+        DeserializerType: Deserializer<'de>,
+    {
+        let schema = ToolDefinitionSchema::deserialize(deserializer)?;
+        let definition = Self {
+            name: schema.name,
+            input_schema: schema.input_schema,
+            output_schema: schema.output_schema,
+            description: schema.description,
+            _meta: schema._meta,
+            extra: schema.extra,
+        };
+        definition
+            .ensure_valid()
+            .map_err(DeserializerType::Error::custom)?;
+        Ok(definition)
+    }
+}
+
 impl ToolDefinition {
     pub fn try_new(
         name: ToolName,

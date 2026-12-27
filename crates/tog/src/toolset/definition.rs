@@ -5,7 +5,7 @@ use std::str::FromStr;
 use serde::de::Error as DeserializeError;
 use serde::{Deserialize, Deserializer};
 
-use super::{InvalidToolsetDefinition, InvalidToolsetVersion, ToolsetDefinition, ToolsetVersion};
+use super::{InvalidToolsetVersion, ToolsetDefinition, ToolsetVersion};
 
 impl ToolsetVersion {
     pub fn try_new(unvalidated_version: String) -> Result<Self, InvalidToolsetVersion> {
@@ -70,15 +70,6 @@ impl ToolsetDefinition {
             .collect::<Vec<_>>()
             .join(", ")
     }
-
-    pub(crate) fn ensure_valid(&self) -> Result<(), InvalidToolsetDefinition> {
-        for definition in &self.tools {
-            definition
-                .ensure_valid()
-                .map_err(InvalidToolsetDefinition::Definition)?;
-        }
-        Ok(())
-    }
 }
 
 impl Display for InvalidToolsetVersion {
@@ -90,13 +81,3 @@ impl Display for InvalidToolsetVersion {
 }
 
 impl Error for InvalidToolsetVersion {}
-
-impl Display for InvalidToolsetDefinition {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Definition(error) => Display::fmt(error, formatter),
-        }
-    }
-}
-
-impl Error for InvalidToolsetDefinition {}
