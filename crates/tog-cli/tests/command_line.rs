@@ -231,6 +231,21 @@ fn configured_command(server: &MockOpenAiServer, data_directory: &PathBuf) -> Co
     command
 }
 
+fn configured_new_session_command(
+    server: &MockOpenAiServer,
+    data_directory: &PathBuf,
+    tog_arguments: &[&str],
+) -> Command {
+    let mut command = Command::new("setsid");
+    command
+        .arg(env!("CARGO_BIN_EXE_tog"))
+        .args(tog_arguments)
+        .env("OPENAI_API_KEY", "test-key")
+        .env("TOG_OPENAI_BASE_URL", &server.base_url)
+        .env("TOG_DATA_DIR", data_directory);
+    command
+}
+
 struct MockOpenRouterServer {
     base_url: String,
     requests: Arc<Mutex<Vec<Value>>>,
@@ -1555,7 +1570,7 @@ fn log_readable_mode_prints_concise_event_summaries() {
 }
 
 #[test]
-fn log_requires_an_explicit_conversation_identifier() {
+fn log_without_a_selection_reports_no_current_conversation() {
     let data_directory = temporary_data_directory();
 
     let command_output = tog_command()
@@ -1567,7 +1582,10 @@ fn log_requires_an_explicit_conversation_identifier() {
     assert!(!command_output.status.success());
     let standard_error =
         String::from_utf8(command_output.stderr).expect("standard error should be UTF-8");
-    assert!(standard_error.contains("CONVERSATION_ID"));
+    assert!(
+        standard_error.contains("no current conversation is selected"),
+        "a log without a selection should report it: {standard_error}"
+    );
 }
 
 fn temporary_source_file(file_name: &str, bytes: &[u8]) -> PathBuf {
@@ -1765,4 +1783,399 @@ fn asset_add_reports_a_missing_source_file() {
     let standard_error =
         String::from_utf8(command_output.stderr).expect("standard error should be UTF-8");
     assert!(standard_error.contains("Error:"));
+}
+
+#[test]
+fn a_plain_turn_continues_the_current_conversation() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_first",
+            assistant_text: "First answer",
+        },
+        MockResponse::Success {
+            response_id: "resp_second",
+            assistant_text: "Second answer",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+
+    let first_output = configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    assert!(first_output.status.success());
+    let first_conversation_id = reported_conversation_id(&first_output.stderr);
+
+    let second_output = configured_command(&server, &data_directory)
+        .args(["Second question"])
+        .output()
+        .expect("the second turn should run");
+    assert!(second_output.status.success());
+    let second_conversation_id = reported_conversation_id(&second_output.stderr);
+
+    assert_eq!(
+        second_conversation_id, first_conversation_id,
+        "successive invocations in one shell should continue the same conversation"
+    );
+    let events = persisted_events(&data_directory, &first_conversation_id);
+    let user_messages = events
+        .iter()
+        .filter(|event| event["type"] == "user")
+        .map(|event| {
+            event["content"][0]["value"]
+                .as_str()
+                .expect("the user message should be text")
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(user_messages, ["First question", "Second question"]);
+    let requests = server.finish();
+    assert_eq!(requests[1]["input"].as_array().map(Vec::len), Some(3));
+    assert_eq!(requests[1]["input"][2]["content"], "Second question");
+}
+
+#[test]
+fn separate_shells_have_independent_conversations() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_one",
+            assistant_text: "One",
+        },
+        MockResponse::Success {
+            response_id: "resp_two",
+            assistant_text: "Two",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+
+    let first_output = configured_new_session_command(&server, &data_directory, &["First shell"])
+        .output()
+        .expect("the first shell should run");
+    assert!(first_output.status.success());
+    let first_conversation_id = reported_conversation_id(&first_output.stderr);
+
+    let second_output = configured_new_session_command(&server, &data_directory, &["Second shell"])
+        .output()
+        .expect("the second shell should run");
+    assert!(second_output.status.success());
+    let second_conversation_id = reported_conversation_id(&second_output.stderr);
+
+    assert_ne!(
+        second_conversation_id, first_conversation_id,
+        "separate shells should start independent conversations"
+    );
+    assert_eq!(
+        persisted_events(&data_directory, &first_conversation_id).len(),
+        7
+    );
+    assert_eq!(
+        persisted_events(&data_directory, &second_conversation_id).len(),
+        7
+    );
+    server.finish();
+}
+
+#[test]
+fn changing_directories_preserves_the_current_conversation() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_first",
+            assistant_text: "First answer",
+        },
+        MockResponse::Success {
+            response_id: "resp_second",
+            assistant_text: "Second answer",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+    let other_directory = temporary_data_directory();
+    std::fs::create_dir_all(&other_directory).expect("the other directory should be created");
+
+    let first_output = configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    assert!(first_output.status.success());
+    let conversation_id = reported_conversation_id(&first_output.stderr);
+
+    let mut second_command = configured_command(&server, &data_directory);
+    second_command
+        .current_dir(&other_directory)
+        .args(["Second question"]);
+    let second_output = second_command.output().expect("the second turn should run");
+    assert!(second_output.status.success());
+    assert_eq!(
+        reported_conversation_id(&second_output.stderr),
+        conversation_id,
+        "changing directories should preserve the current conversation"
+    );
+    server.finish();
+}
+
+#[test]
+fn a_new_turn_selects_a_fresh_conversation() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_first",
+            assistant_text: "First",
+        },
+        MockResponse::Success {
+            response_id: "resp_new",
+            assistant_text: "New",
+        },
+        MockResponse::Success {
+            response_id: "resp_third",
+            assistant_text: "Third",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+
+    configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    let new_output = configured_command(&server, &data_directory)
+        .args([":turn", "--new", "Fresh start"])
+        .output()
+        .expect("the new turn should run");
+    assert!(new_output.status.success());
+    let new_conversation_id = reported_conversation_id(&new_output.stderr);
+
+    let follow_up_output = configured_command(&server, &data_directory)
+        .args(["Follow-up"])
+        .output()
+        .expect("the follow-up turn should run");
+    assert!(follow_up_output.status.success());
+    assert_eq!(
+        reported_conversation_id(&follow_up_output.stderr),
+        new_conversation_id,
+        "a new turn should become the current conversation"
+    );
+    server.finish();
+}
+
+#[test]
+fn an_explicit_conversation_turn_does_not_change_selection() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_one",
+            assistant_text: "One",
+        },
+        MockResponse::Success {
+            response_id: "resp_two",
+            assistant_text: "Two",
+        },
+        MockResponse::Success {
+            response_id: "resp_explicit",
+            assistant_text: "Explicit",
+        },
+        MockResponse::Success {
+            response_id: "resp_after",
+            assistant_text: "After",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+
+    let first_output = configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    let first_conversation_id = reported_conversation_id(&first_output.stderr);
+    let second_output = configured_command(&server, &data_directory)
+        .args([":turn", "--new", "Fresh start"])
+        .output()
+        .expect("the second turn should run");
+    let second_conversation_id = reported_conversation_id(&second_output.stderr);
+
+    let explicit_output = configured_command(&server, &data_directory)
+        .args([
+            ":turn",
+            "--conversation",
+            &first_conversation_id,
+            "Explicit question",
+        ])
+        .output()
+        .expect("the explicit turn should run");
+    assert!(explicit_output.status.success());
+    assert_eq!(
+        reported_conversation_id(&explicit_output.stderr),
+        first_conversation_id
+    );
+
+    let default_output = configured_command(&server, &data_directory)
+        .args(["Continue"])
+        .output()
+        .expect("the default turn should run");
+    assert!(default_output.status.success());
+    assert_eq!(
+        reported_conversation_id(&default_output.stderr),
+        second_conversation_id,
+        "an explicit conversation turn must not change the current selection"
+    );
+    server.finish();
+}
+
+#[test]
+fn conversation_resume_makes_an_existing_conversation_current() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_one",
+            assistant_text: "One",
+        },
+        MockResponse::Success {
+            response_id: "resp_two",
+            assistant_text: "Two",
+        },
+        MockResponse::Success {
+            response_id: "resp_three",
+            assistant_text: "Three",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+
+    let first_output = configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    let first_conversation_id = reported_conversation_id(&first_output.stderr);
+    configured_command(&server, &data_directory)
+        .args([":turn", "--new", "Fresh start"])
+        .output()
+        .expect("the second turn should run");
+
+    let resume_output = tog_command()
+        .env("TOG_DATA_DIR", &data_directory)
+        .args([":conversation", "resume", &first_conversation_id])
+        .output()
+        .expect("the resume command should run");
+    assert!(resume_output.status.success());
+
+    let resumed_output = configured_command(&server, &data_directory)
+        .args(["Back to it"])
+        .output()
+        .expect("the resumed turn should run");
+    assert!(resumed_output.status.success());
+    assert_eq!(
+        reported_conversation_id(&resumed_output.stderr),
+        first_conversation_id,
+        "resuming should make the conversation current"
+    );
+    server.finish();
+}
+
+#[test]
+fn an_explicit_conversation_turn_does_not_require_session_state() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_first",
+            assistant_text: "First",
+        },
+        MockResponse::Success {
+            response_id: "resp_explicit",
+            assistant_text: "Explicit",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+
+    let first_output = configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    let conversation_id = reported_conversation_id(&first_output.stderr);
+    std::fs::remove_dir_all(data_directory.join("sessions"))
+        .expect("the sessions directory should be removed");
+
+    let explicit_output = configured_command(&server, &data_directory)
+        .args([
+            ":turn",
+            "--conversation",
+            &conversation_id,
+            "Explicit question",
+        ])
+        .output()
+        .expect("the explicit turn should run");
+    assert!(explicit_output.status.success());
+    assert_eq!(
+        reported_conversation_id(&explicit_output.stderr),
+        conversation_id,
+        "an explicit conversation turn must work without any session state"
+    );
+    server.finish();
+}
+
+#[test]
+fn log_without_an_identifier_dumps_the_current_conversation() {
+    let server = MockOpenAiServer::start(vec![MockResponse::Success {
+        response_id: "resp_log",
+        assistant_text: "Hello",
+    }]);
+    let data_directory = temporary_data_directory();
+
+    let turn_output = configured_command(&server, &data_directory)
+        .args(["say", "hi"])
+        .output()
+        .expect("the turn should run");
+    assert!(turn_output.status.success());
+    let conversation_id = reported_conversation_id(&turn_output.stderr);
+
+    let log_output = tog_command()
+        .env("TOG_DATA_DIR", &data_directory)
+        .arg(":log")
+        .output()
+        .expect("the log command should run");
+    assert!(log_output.status.success());
+    assert_eq!(
+        logged_events(&log_output.stdout),
+        persisted_events(&data_directory, &conversation_id)
+    );
+    server.finish();
+}
+
+#[test]
+fn conversation_resume_reports_a_missing_conversation() {
+    let data_directory = temporary_data_directory();
+    let missing_id = format!("cnv_{}", uuid::Uuid::now_v7().simple());
+
+    let command_output = tog_command()
+        .env("TOG_DATA_DIR", &data_directory)
+        .args([":conversation", "resume", &missing_id])
+        .output()
+        .expect("the resume command should run");
+
+    assert!(!command_output.status.success());
+    let standard_error =
+        String::from_utf8(command_output.stderr).expect("standard error should be UTF-8");
+    assert!(
+        standard_error.contains(&missing_id),
+        "a missing conversation should be reported explicitly: {standard_error}"
+    );
+}
+
+#[test]
+fn a_turn_continuing_a_missing_conversation_reports_it() {
+    let server = MockOpenAiServer::start(vec![MockResponse::Success {
+        response_id: "resp_first",
+        assistant_text: "First",
+    }]);
+    let data_directory = temporary_data_directory();
+
+    let turn_output = configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    let conversation_id = reported_conversation_id(&turn_output.stderr);
+    std::fs::remove_dir_all(data_directory.join("conversations").join(&conversation_id))
+        .expect("the conversation directory should be removed");
+
+    let continued_output = configured_command(&server, &data_directory)
+        .args(["Continue"])
+        .output()
+        .expect("the continued turn should run");
+    assert!(!continued_output.status.success());
+    let standard_error =
+        String::from_utf8(continued_output.stderr).expect("standard error should be UTF-8");
+    assert!(
+        standard_error.contains(&conversation_id),
+        "a missing current conversation should be reported: {standard_error}"
+    );
+    server.finish();
 }

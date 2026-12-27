@@ -21,6 +21,7 @@ tog-driver-openrouter-completions = { path = "../tog-driver-openrouter-completio
 tog-driver-openrouter-responses = { path = "../tog-driver-openrouter-responses" }
 tog-engine = { path = "../tog-engine" }
 tog-model-driver = { path = "../tog-model-driver" }
+tog-session = { path = "../tog-session" }
 tog-store-local = { path = "../tog-store-local" }
 tog-tool = { path = "../tog-tool" }
 tog-tool-shell = { path = "../tog-tool-shell" }
