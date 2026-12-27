@@ -121,6 +121,8 @@ impl ConversationEventPayload {
             }
             Self::Automation(event) => format!("automation {}", event.describe()),
             Self::Context(event) => format!("context {}", event.describe()),
+            Self::InstructionSet(event) => format!("instruction_set {}", event.describe()),
+            Self::InstructionUnset(event) => format!("instruction_unset {}", event.describe()),
             Self::Tools(toolset_definition) => {
                 format!("tools {}", toolset_definition.describe())
             }
@@ -158,6 +160,10 @@ impl ConversationEventPayload {
             Self::Context(event) => event
                 .ensure_valid()
                 .map_err(InvalidConversationEvent::Context),
+            Self::InstructionSet(event) => event
+                .ensure_valid()
+                .map_err(InvalidConversationEvent::InstructionSet),
+            Self::InstructionUnset(_) => Ok(()),
             Self::Tools(_) => Ok(()),
         }
     }

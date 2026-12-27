@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 use tog_conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
     ConversationEventPayload, ConversationEventPersistence, ConversationHistory, ConversationId,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelSource, ProviderId,
-    ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
+    Instruction, InstructionId, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest,
+    ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
 use tog_tool::{FailureCategory, ToolDefinition, ToolName};
@@ -91,12 +91,47 @@ fn chat_messages_projects_canonical_events_and_ignores_auxiliary_records() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        chat_messages(conversation.events()),
+        chat_messages(conversation.events(), &[]),
         json!([
             { "role": "user", "content": "Hello" },
             { "role": "assistant", "content": "Hello." }
         ])
     );
+}
+
+#[test]
+fn chat_messages_prepends_a_system_message_with_the_effective_instructions() {
+    let conversation_id = ConversationId::new();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
+    let conversation = ConversationHistory::from_events(vec![user, turn_start, model_request])
+        .expect("the conversation should be valid");
+    let instructions = [
+        Instruction::try_new(
+            InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+            "cli".to_owned(),
+            "Be concise.".to_owned(),
+        )
+        .expect("the instruction should be valid"),
+        Instruction::try_new(
+            InstructionId::try_new("rules".to_owned()).expect("the id should be valid"),
+            "file:AGENTS.md".to_owned(),
+            "Follow the guidelines.".to_owned(),
+        )
+        .expect("the instruction should be valid"),
+    ];
+    let instruction_refs = instructions.iter().collect::<Vec<_>>();
+
+    let messages = chat_messages(conversation.events(), &instruction_refs);
+
+    assert_eq!(
+        messages[0],
+        json!({
+            "role": "system",
+            "content": "[cli]\nBe concise.\n\n[file:AGENTS.md]\nFollow the guidelines."
+        }),
+        "the system message must carry the ordered, source-labeled instructions"
+    );
+    assert_eq!(messages[1]["role"], "user");
 }
 
 fn tool_definition(name: &str) -> ToolDefinition {
@@ -184,7 +219,7 @@ fn chat_messages_reconstructs_tool_requests_and_responses() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        chat_messages(conversation.events()),
+        chat_messages(conversation.events(), &[]),
         json!([
             { "role": "user", "content": "Run pwd" },
             {
@@ -273,7 +308,7 @@ fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
     ])
     .expect("the conversation should be valid");
 
-    let messages = chat_messages(conversation.events());
+    let messages = chat_messages(conversation.events(), &[]);
     let tool_calls = messages
         .as_array()
         .expect("the messages should be an array")
@@ -326,7 +361,7 @@ fn chat_messages_falls_back_to_the_event_id_when_no_provider_call_id() {
     ])
     .expect("the conversation should be valid");
 
-    let messages = chat_messages(conversation.events());
+    let messages = chat_messages(conversation.events(), &[]);
     let messages = messages
         .as_array()
         .expect("the messages should be an array");
@@ -1001,6 +1036,7 @@ fn driver_request(conversation: &dyn Conversation) -> TurnInput<'_> {
         .map(|event| event.id())
         .expect("the conversation has events");
     TurnInput::new(conversation, model_request_id, boundary)
+        .expect("the input boundary should resolve")
 }
 
 fn read_request(connection: &TcpStream) -> Value {

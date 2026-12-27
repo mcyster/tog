@@ -9,10 +9,10 @@ translation separate from decisions about when work runs and when it is complete
 
 The current vocabulary includes user content, turn boundaries, model requests
 and responses, assistant responses, tool requests and responses, provider-specific
-events, context, tool declarations, and automation. `ConversationEvent` owns its
-identity, conversation identity, timestamp, and payload. Event meaning does not
-depend on the store's ordering or transaction framing: position and schema
-version are private storage concerns inside the store.
+events, context, instructions, tool declarations, and automation.
+`ConversationEvent` owns its identity, conversation identity, timestamp, and
+payload. Event meaning does not depend on the store's ordering or transaction
+framing: position and schema version are private storage concerns inside the store.
 
 The store validates what it appends. An event belongs to the conversation it is
 appended to, and event IDs are unique within the conversation. These checks keep
@@ -24,6 +24,14 @@ and model-specific events. The session commits the model request first and gives
 the driver an immutable input view bounded by the recorded `input_through` event.
 The driver cannot create the authoritative request, accept user input, or close
 the turn.
+
+`ConversationView` represents a conversation at one point in its history. It
+owns a bounded event history: the whole conversation (`latest`) or the events
+through an inclusive boundary event (`through`, validated at construction).
+Every view method (`events`, `tools`, `instructions`) interprets that same
+bounded history, so the conversation domain owns how history is read and the
+model driver consumes the result rather than re-deriving it. `TurnInput` wraps a
+view already bounded to the request's `input_through` and delegates to it.
 
 `ModelSpecificEvent` declares whether it is durable or unpersisted; durable is
 the default, and every other payload is durable. `ConversationEvent::persistence()`
@@ -40,6 +48,20 @@ outside the conversation; the session is supplied with the corresponding
 `Toolset` and retains it across model invocations. `Context` supplies named,
 typed values that consumers interpret when applicable. Neither a context value
 nor provider-specific display text automatically becomes model input.
+
+`Instructions` record durable model-visible guidance. An `Instruction` carries
+an identity, a mandatory non-empty source recording where it came from, and
+content. Setting an
+instruction appends an `InstructionSet` event; unsetting it appends an
+`InstructionUnset` event carrying the identity. The effective set is derived by
+replaying events in order: an `InstructionSet` for a new identity appends an
+instruction, for an existing identity replaces its value in place (preserving
+position), and an `InstructionUnset` removes the identity. All set and unset
+events remain in history. `ConversationView::instructions()` exposes the
+ordered effective set. Model drivers translate it, bounded by the invocation's
+`input_through` event, into each provider's native system-instruction mechanism,
+preserving order and source. How instructions are discovered or loaded is not
+part of this boundary.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification

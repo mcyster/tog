@@ -11,7 +11,7 @@ use reqwest::Client;
 use reqwest::StatusCode;
 use serde_json::{Map, Value};
 
-use tog_conversation::{ModelId, ModelOutcome, ModelSource, ProviderId};
+use tog_conversation::{Instruction, ModelId, ModelOutcome, ModelSource, ProviderId};
 use tog_model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
 use tog_tool::{FailureCategory, OperationFailure};
 
@@ -50,6 +50,18 @@ impl Display for GeminiInteractionsError {
 
 impl std::error::Error for GeminiInteractionsError {}
 
+fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
+    if instructions.is_empty() {
+        return None;
+    }
+    let rendered = instructions
+        .iter()
+        .map(|instruction| format!("[{}]\n{}", instruction.source(), instruction.content()))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some(rendered)
+}
+
 pub struct GeminiInteractionsModelDriver {
     http_client: Client,
     api_key: String,
@@ -87,10 +99,7 @@ impl ModelDriver for GeminiInteractionsModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = match input.events() {
-            Ok(events) => events,
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let events = input.events();
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
@@ -100,20 +109,24 @@ impl ModelDriver for GeminiInteractionsModelDriver {
             "input".to_owned(),
             input::interactions_input(events, &self.source),
         );
+        if let Some(rendered_instructions) = render_instructions(&input.instructions()) {
+            request_body.insert(
+                "system_instruction".to_owned(),
+                Value::String(rendered_instructions),
+            );
+        }
         request_body.insert("stream".to_owned(), Value::Bool(true));
         request_body.insert("store".to_owned(), Value::Bool(false));
-        let provider_tools = match input.tools() {
-            Ok(toolset_definition) => toolset_definition
-                .map(|toolset_definition| {
-                    toolset_definition
-                        .tools()
-                        .iter()
-                        .map(input::provider_tool)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let provider_tools = input
+            .tools()
+            .map(|toolset_definition| {
+                toolset_definition
+                    .tools()
+                    .iter()
+                    .map(input::provider_tool)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         if !provider_tools.is_empty() {
             request_body.insert("tools".to_owned(), Value::Array(provider_tools));
         }

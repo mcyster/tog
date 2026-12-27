@@ -13,9 +13,9 @@ use serde_json::{Map, Value, json};
 
 use tog_conversation::{
     AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
+    Instruction, InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent,
+    InvalidToolRequest, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse,
+    ModelSource, ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
 };
 use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
@@ -117,28 +117,29 @@ impl ModelDriver for OpenAiModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = match input.events() {
-            Ok(events) => events,
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let events = input.events();
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
         request_body.insert("input".to_owned(), semantic_input(events));
-        let provider_tools = match input.tools() {
-            Ok(toolset_definition) => toolset_definition
-                .map(|toolset_definition| {
-                    toolset_definition
-                        .tools()
-                        .iter()
-                        .map(provider_tool)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        if let Some(rendered_instructions) = render_instructions(&input.instructions()) {
+            request_body.insert(
+                "instructions".to_owned(),
+                Value::String(rendered_instructions),
+            );
+        }
+        let provider_tools = input
+            .tools()
+            .map(|toolset_definition| {
+                toolset_definition
+                    .tools()
+                    .iter()
+                    .map(provider_tool)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         if !provider_tools.is_empty() {
             request_body.insert("tools".to_owned(), Value::Array(provider_tools));
         }
@@ -247,6 +248,8 @@ fn semantic_input(events: &[ConversationEvent]) -> Value {
                 | ConversationEventPayload::ModelSpecificEvent(_)
                 | ConversationEventPayload::Automation(_)
                 | ConversationEventPayload::Context(_)
+                | ConversationEventPayload::InstructionSet(_)
+                | ConversationEventPayload::InstructionUnset(_)
                 | ConversationEventPayload::Tools(_) => None,
             })
             .collect::<Vec<_>>();
@@ -268,6 +271,18 @@ fn provider_schema(schema: &Schema) -> Value {
         schema_object.remove("$schema");
     }
     schema
+}
+
+fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
+    if instructions.is_empty() {
+        return None;
+    }
+    let rendered = instructions
+        .iter()
+        .map(|instruction| format!("[{}]\n{}", instruction.source(), instruction.content()))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some(rendered)
 }
 
 fn provider_tool_call_ids(events: &[ConversationEvent]) -> HashMap<ConversationEventId, String> {

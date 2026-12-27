@@ -8,9 +8,10 @@ use serde_json::json;
 use super::{ConversationEventRecord, FileConversationStore, log};
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload, ConversationId,
-    ConversationStore, ConversationStoreError, InvalidAppend, ModelContinuation, ModelData,
-    ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource, ProviderId, ToolOutcome,
-    ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
+    ConversationStore, ConversationStoreError, Instruction, InstructionId, InstructionUnset,
+    InvalidAppend, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest,
+    ModelResponse, ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd,
+    TurnOutcome, TurnStart, User, UserContent,
 };
 use tog_tool::{ToolDefinition, ToolName, ToolsetDefinition};
 
@@ -68,6 +69,34 @@ fn tool_definition(name: &str) -> ToolDefinition {
         Some(json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
+}
+
+fn instruction_set_event(
+    conversation_id: ConversationId,
+    id: &str,
+    source: &str,
+    content: &str,
+) -> ConversationEvent {
+    ConversationEvent::new(
+        conversation_id,
+        ConversationEventPayload::InstructionSet(
+            Instruction::try_new(
+                InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
+                source.to_owned(),
+                content.to_owned(),
+            )
+            .expect("the instruction should be valid"),
+        ),
+    )
+}
+
+fn instruction_unset_event(conversation_id: ConversationId, id: &str) -> ConversationEvent {
+    ConversationEvent::new(
+        conversation_id,
+        ConversationEventPayload::InstructionUnset(InstructionUnset::new(
+            InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
+        )),
+    )
 }
 
 fn tool_request_event(
@@ -548,7 +577,7 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
         .expect("the tool response and turn end should persist");
 
     let conversation = loaded(&store, conversation_id);
-    let view = tog_conversation::ConversationView::new(conversation.as_ref());
+    let view = tog_conversation::ConversationView::latest(conversation.as_ref());
     let tools = view.tools().expect("the tools should be declared");
     assert_eq!(tools.tools().len(), 1);
     assert_eq!(tools.tools()[0].clone(), tool_definition);
@@ -564,6 +593,55 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
         ConversationEventPayload::ToolResponse(response)
             if response.tool_request_id() == tool_request_id
     ));
+}
+
+#[test]
+fn event_store_round_trips_instruction_lifecycle_and_effective_instructions() {
+    let store = temporary_store();
+    let conversation_id = ConversationId::new();
+    let first = instruction_set_event(conversation_id, "alpha", "cli", "First.");
+    let first_id = first.id();
+    store
+        .append(conversation_id, None, vec![first])
+        .expect("the first instruction should persist");
+    let second = instruction_set_event(conversation_id, "beta", "cli", "Second.");
+    let second_id = second.id();
+    store
+        .append(conversation_id, Some(first_id), vec![second])
+        .expect("the second instruction should persist");
+    let unset = instruction_unset_event(conversation_id, "alpha");
+    let unset_id = unset.id();
+    store
+        .append(conversation_id, Some(second_id), vec![unset])
+        .expect("the unset should persist");
+    let replacement = instruction_set_event(conversation_id, "beta", "file:AGENTS.md", "Revised.");
+    store
+        .append(conversation_id, Some(unset_id), vec![replacement])
+        .expect("the replacement should persist");
+
+    let conversation = loaded(&store, conversation_id);
+    assert_eq!(
+        conversation.events().len(),
+        4,
+        "the full instruction history must survive persistence"
+    );
+    let view = tog_conversation::ConversationView::latest(conversation.as_ref());
+    let effective = view
+        .instructions()
+        .into_iter()
+        .map(|instruction| {
+            (
+                instruction.id().as_str(),
+                instruction.source(),
+                instruction.content(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        effective,
+        vec![("beta", "file:AGENTS.md", "Revised.")],
+        "the reconstructed effective instructions must reflect the lifecycle"
+    );
 }
 
 #[test]

@@ -12,9 +12,9 @@ use serde_json::{Map, Value, json};
 
 use tog_conversation::{
     AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
+    Instruction, InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent,
+    InvalidToolRequest, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse,
+    ModelSource, ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
 };
 use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
@@ -121,28 +121,25 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = match input.events() {
-            Ok(events) => events,
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let events = input.events();
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
-        request_body.insert("messages".to_owned(), chat_messages(events));
-        let provider_tools = match input.tools() {
-            Ok(toolset_definition) => toolset_definition
-                .map(|toolset_definition| {
-                    toolset_definition
-                        .tools()
-                        .iter()
-                        .map(provider_tool)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let instructions = input.instructions();
+        let messages = chat_messages(events, &instructions);
+        request_body.insert("messages".to_owned(), messages);
+        let provider_tools = input
+            .tools()
+            .map(|toolset_definition| {
+                toolset_definition
+                    .tools()
+                    .iter()
+                    .map(provider_tool)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         if !provider_tools.is_empty() {
             request_body.insert("tools".to_owned(), Value::Array(provider_tools));
         }
@@ -216,9 +213,15 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
     }
 }
 
-fn chat_messages(events: &[ConversationEvent]) -> Value {
+fn chat_messages(events: &[ConversationEvent], instructions: &[&Instruction]) -> Value {
     let provider_call_ids = provider_tool_call_ids(events);
     let mut messages = Vec::<Value>::new();
+    if let Some(rendered_instructions) = render_instructions(instructions) {
+        messages.push(json!({
+            "role": "system",
+            "content": rendered_instructions,
+        }));
+    }
     let mut open_assistant: Option<(usize, ConversationEventId)> = None;
     for event in events {
         let content = match event.payload() {
@@ -297,6 +300,8 @@ fn chat_messages(events: &[ConversationEvent]) -> Value {
             | ConversationEventPayload::ModelSpecificEvent(_)
             | ConversationEventPayload::Automation(_)
             | ConversationEventPayload::Context(_)
+            | ConversationEventPayload::InstructionSet(_)
+            | ConversationEventPayload::InstructionUnset(_)
             | ConversationEventPayload::Tools(_) => None,
         };
         if let Some(content) = content {
@@ -323,6 +328,18 @@ fn provider_schema(schema: &Schema) -> Value {
         schema_object.remove("$schema");
     }
     schema
+}
+
+fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
+    if instructions.is_empty() {
+        return None;
+    }
+    let rendered = instructions
+        .iter()
+        .map(|instruction| format!("[{}]\n{}", instruction.source(), instruction.content()))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some(rendered)
 }
 
 fn provider_tool_call_ids(events: &[ConversationEvent]) -> HashMap<ConversationEventId, String> {

@@ -173,6 +173,8 @@ fn validate_references(events: &[ConversationEvent]) -> Result<(), InvalidConver
             ConversationEventPayload::User(_)
             | ConversationEventPayload::Automation(_)
             | ConversationEventPayload::Context(_)
+            | ConversationEventPayload::InstructionSet(_)
+            | ConversationEventPayload::InstructionUnset(_)
             | ConversationEventPayload::Tools(_) => {}
         }
     }

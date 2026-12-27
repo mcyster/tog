@@ -9,9 +9,10 @@ use serde_json::{Map, Value, json};
 
 use tog_conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
-    ConversationEventPayload, ConversationHistory, ConversationId, ModelContinuation, ModelData,
-    ModelId, ModelOutcome, ModelRequest, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome,
-    ToolRequest, ToolResponse, TurnStart, User, UserContent,
+    ConversationEventPayload, ConversationHistory, ConversationId, Instruction, InstructionId,
+    InstructionUnset, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest,
+    ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart,
+    User, UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
 use tog_tool::{FailureCategory, ToolDefinition, ToolName};
@@ -564,9 +565,14 @@ fn driver_request(conversation: &dyn Conversation) -> TurnInput<'_> {
         .map(|event| event.id())
         .expect("the conversation has events");
     TurnInput::new(conversation, model_request_id, boundary)
+        .expect("the input boundary should resolve")
 }
 
 fn read_request(connection: &TcpStream) {
+    let _ = read_request_body(connection);
+}
+
+fn read_request_body(connection: &TcpStream) -> Value {
     let mut reader = BufReader::new(
         connection
             .try_clone()
@@ -594,6 +600,7 @@ fn read_request(connection: &TcpStream) {
     reader
         .read_exact(&mut body)
         .expect("the request body should read");
+    serde_json::from_slice(&body).expect("the request body should be JSON")
 }
 
 #[tokio::test]
@@ -641,6 +648,92 @@ async fn invoke_emits_outputs_and_a_terminal_model_response() {
             if matches!(response.outcome(), ModelOutcome::Succeeded)
     ));
     assert!(model_events.next().await.is_none());
+    server.join().expect("the mock server should stop");
+}
+
+#[tokio::test]
+async fn invoke_supplies_the_effective_instructions_to_the_provider() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("the mock server should bind");
+    let address = listener
+        .local_addr()
+        .expect("the mock server address should be available");
+    let server = thread::spawn(move || {
+        let (mut connection, _) = listener.accept().expect("the mock server should accept");
+        let request = read_request_body(&connection);
+        assert_eq!(
+            request["instructions"], "[file:AGENTS.md]\nRevised.",
+            "the effective instructions must be supplied, ordered by source and content"
+        );
+        let response_body = concat!(
+            "data: {\"type\":\"response.output_text.done\",\"text\":\"Answer\"}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":{}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        write!(
+            connection,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
+            response_body.len()
+        )
+        .expect("the mock response should write");
+    });
+    let driver = OpenAiModelDriver {
+        http_client: reqwest::Client::new(),
+        api_key: "test-key".to_owned(),
+        responses_url: format!("http://{address}/responses"),
+        source: source(),
+    };
+
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        conversation_event(
+            conversation_id,
+            ConversationEventPayload::InstructionSet(
+                Instruction::try_new(
+                    InstructionId::try_new("alpha".to_owned()).expect("the id should be valid"),
+                    "cli".to_owned(),
+                    "First.".to_owned(),
+                )
+                .expect("the instruction should be valid"),
+            ),
+        ),
+        conversation_event(
+            conversation_id,
+            ConversationEventPayload::InstructionSet(
+                Instruction::try_new(
+                    InstructionId::try_new("beta".to_owned()).expect("the id should be valid"),
+                    "cli".to_owned(),
+                    "Second.".to_owned(),
+                )
+                .expect("the instruction should be valid"),
+            ),
+        ),
+        conversation_event(
+            conversation_id,
+            ConversationEventPayload::InstructionUnset(InstructionUnset::new(
+                InstructionId::try_new("alpha".to_owned()).expect("the id should be valid"),
+            )),
+        ),
+        conversation_event(
+            conversation_id,
+            ConversationEventPayload::InstructionSet(
+                Instruction::try_new(
+                    InstructionId::try_new("beta".to_owned()).expect("the id should be valid"),
+                    "file:AGENTS.md".to_owned(),
+                    "Revised.".to_owned(),
+                )
+                .expect("the instruction should be valid"),
+            ),
+        ),
+    ])
+    .expect("the conversation should be valid");
+
+    let mut model_events = driver
+        .invoke(driver_request(&conversation))
+        .await
+        .expect("the invocation should establish its stream");
+    while let Some(batch) = model_events.next().await {
+        batch.expect("the batch should be valid");
+    }
     server.join().expect("the mock server should stop");
 }
 

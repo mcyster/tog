@@ -1,34 +1,36 @@
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationView, ConversationViewError,
-    latest_tools,
+    Instruction,
 };
 use tog_tool::ToolsetDefinition;
 
-pub struct TurnInput<'conversation> {
-    conversation: ConversationView<'conversation>,
+pub struct TurnInput<'a> {
+    conversation: ConversationView<'a>,
     model_request_id: ConversationEventId,
-    input_through: ConversationEventId,
 }
 
-impl<'conversation> TurnInput<'conversation> {
+impl<'a> TurnInput<'a> {
     pub fn new(
-        conversation: &'conversation dyn Conversation,
+        conversation: &'a dyn Conversation,
         model_request_id: ConversationEventId,
         input_through: ConversationEventId,
-    ) -> Self {
-        Self {
-            conversation: ConversationView::new(conversation),
+    ) -> Result<Self, ConversationViewError> {
+        Ok(Self {
+            conversation: ConversationView::through(conversation, input_through)?,
             model_request_id,
-            input_through,
-        }
+        })
     }
 
-    pub fn events(&self) -> Result<&[ConversationEvent], ConversationViewError> {
-        self.conversation.events_through(self.input_through)
+    pub fn events(&self) -> &[ConversationEvent] {
+        self.conversation.events()
     }
 
-    pub fn tools(&self) -> Result<Option<&ToolsetDefinition>, ConversationViewError> {
-        Ok(latest_tools(self.events()?))
+    pub fn tools(&self) -> Option<&ToolsetDefinition> {
+        self.conversation.tools()
+    }
+
+    pub fn instructions(&self) -> Vec<&Instruction> {
+        self.conversation.instructions()
     }
 
     pub fn model_request_id(&self) -> ConversationEventId {

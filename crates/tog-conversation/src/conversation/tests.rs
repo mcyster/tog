@@ -9,9 +9,9 @@ use super::{
 };
 use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome,
-    TurnStart, User, UserContent,
+    Instruction, InstructionId, InstructionUnset, ModelContinuation, ModelId, ModelOutcome,
+    ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome,
+    ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
 use tog_tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName, ToolsetDefinition};
 
@@ -45,6 +45,36 @@ fn toolset_event(conversation_id: ConversationId, tools: Vec<ToolDefinition>) ->
     record(
         conversation_id,
         ConversationEventPayload::Tools(toolset_definition),
+    )
+}
+
+fn instruction(id: &str, source: &str, content: &str) -> Instruction {
+    Instruction::try_new(
+        InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
+        source.to_owned(),
+        content.to_owned(),
+    )
+    .expect("the instruction should be valid")
+}
+
+fn instruction_set_event(
+    conversation_id: ConversationId,
+    id: &str,
+    source: &str,
+    content: &str,
+) -> ConversationEvent {
+    record(
+        conversation_id,
+        ConversationEventPayload::InstructionSet(instruction(id, source, content)),
+    )
+}
+
+fn instruction_unset_event(conversation_id: ConversationId, id: &str) -> ConversationEvent {
+    record(
+        conversation_id,
+        ConversationEventPayload::InstructionUnset(InstructionUnset::new(
+            InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
+        )),
     )
 }
 
@@ -180,7 +210,7 @@ fn available_tools_uses_the_latest_declaration() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let tools = view.tools().expect("the tools should be declared");
     assert_eq!(tools.tools().len(), 1);
     assert_eq!(tools.tools()[0].name().as_str(), "second");
@@ -196,7 +226,7 @@ fn an_empty_toolset_declaration_removes_all_tools() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let tools = view
         .tools()
         .expect("the empty tools declaration should exist");
@@ -210,20 +240,171 @@ fn a_conversation_without_a_toolset_declaration_has_no_tools() {
     let conversation = ConversationHistory::from_events(vec![user_event(conversation_id, "hello")])
         .expect("the conversation should be valid");
 
-    assert!(ConversationView::new(&conversation).tools().is_none());
+    assert!(ConversationView::latest(&conversation).tools().is_none());
 }
 
 #[test]
-fn events_through_returns_a_typed_error_for_an_unknown_boundary() {
+fn a_view_through_a_boundary_bounds_events_and_tools() {
+    let conversation_id = ConversationId::new();
+    let first_tools = toolset_event(conversation_id, vec![tool_definition("first")]);
+    let boundary = first_tools.id();
+    let conversation = ConversationHistory::from_events(vec![
+        first_tools,
+        toolset_event(conversation_id, vec![tool_definition("second")]),
+        user_event(conversation_id, "hello"),
+    ])
+    .expect("the conversation should be valid");
+
+    let bounded = ConversationView::through(&conversation, boundary)
+        .expect("the boundary event should exist");
+    assert_eq!(bounded.events().len(), 1);
+    let tools = bounded.tools().expect("the tools should be declared");
+    assert_eq!(tools.tools()[0].name().as_str(), "first");
+}
+
+#[test]
+fn a_view_through_an_unknown_boundary_is_rejected() {
     let conversation_id = ConversationId::new();
     let conversation = ConversationHistory::from_events(vec![user_event(conversation_id, "hello")])
         .expect("the conversation should be valid");
-    let view = ConversationView::new(&conversation);
 
     let boundary = ConversationEventId::new();
+    assert!(matches!(
+        ConversationView::through(&conversation, boundary),
+        Err(ConversationViewError(found)) if found == boundary
+    ));
+}
+
+#[test]
+fn effective_instructions_preserve_their_first_set_order() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+        instruction_set_event(conversation_id, "gamma", "cli", "Third."),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    let identities = view
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(identities, vec!["alpha", "beta", "gamma"]);
+}
+
+#[test]
+fn setting_an_existing_instruction_replaces_it_in_place() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+        instruction_set_event(conversation_id, "alpha", "file:AGENTS.md", "Revised."),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    let effective = view
+        .instructions()
+        .into_iter()
+        .map(|instruction| {
+            (
+                instruction.id().as_str(),
+                instruction.source(),
+                instruction.content(),
+            )
+        })
+        .collect::<Vec<_>>();
     assert_eq!(
-        view.events_through(boundary),
-        Err(ConversationViewError(boundary))
+        effective,
+        vec![
+            ("alpha", "file:AGENTS.md", "Revised."),
+            ("beta", "cli", "Second."),
+        ],
+        "replacing an instruction must keep its position"
+    );
+}
+
+#[test]
+fn unsetting_an_instruction_removes_it_from_the_effective_collection() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+        instruction_unset_event(conversation_id, "alpha"),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    let identities = view
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(identities, vec!["beta"]);
+}
+
+#[test]
+fn unsetting_an_absent_instruction_is_a_no_op() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_unset_event(conversation_id, "absent"),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    let identities = view
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(identities, vec!["alpha"]);
+}
+
+#[test]
+fn re_setting_an_unset_instruction_reappends_it_at_the_end() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![
+        instruction_set_event(conversation_id, "alpha", "cli", "First."),
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+        instruction_unset_event(conversation_id, "alpha"),
+        instruction_set_event(conversation_id, "alpha", "cli", "Back."),
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    let identities = view
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(identities, vec!["beta", "alpha"]);
+}
+
+#[test]
+fn instructions_respect_the_view_boundary() {
+    let conversation_id = ConversationId::new();
+    let first_set = instruction_set_event(conversation_id, "alpha", "cli", "First.");
+    let boundary = first_set.id();
+    let conversation = ConversationHistory::from_events(vec![
+        first_set,
+        instruction_set_event(conversation_id, "beta", "cli", "Second."),
+    ])
+    .expect("the conversation should be valid");
+
+    let bounded = ConversationView::through(&conversation, boundary)
+        .expect("the boundary event should exist");
+    let identities = bounded
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        identities,
+        vec!["alpha"],
+        "instructions must respect the view's event boundary"
     );
 }
 
@@ -249,7 +430,7 @@ fn effective_context_takes_the_latest_value_per_name() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let effective = view.effective_contexts();
     assert_eq!(effective.len(), 1);
     assert_eq!(effective["workspace"].value(), &json!({ "path": "/two" }));
@@ -277,6 +458,28 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
             .to_string()
             .contains("tool description must not be empty"),
         "the rejection must identify the invalid tool, was: {error}"
+    );
+}
+
+#[test]
+fn conversation_rejects_a_deserialized_instruction_with_an_empty_source() {
+    let conversation_id = ConversationId::new();
+    let error = serde_json::from_value::<ConversationEvent>(json!({
+        "conversation_id": conversation_id,
+        "id": ConversationEventId::new(),
+        "timestamp": "2026-08-22T18:42:31.482Z",
+        "type": "instruction_set",
+        "instruction_id": "style",
+        "source": "   ",
+        "content": "Be concise."
+    }))
+    .expect_err("an empty instruction source must be rejected on deserialization");
+
+    assert!(
+        error
+            .to_string()
+            .contains("instruction source must not be empty"),
+        "the rejection must identify the source, was: {error}"
     );
 }
 

@@ -70,6 +70,8 @@ ModelResponse
 ModelSpecificEvent
 Automation
 Context
+InstructionSet
+InstructionUnset
 Tools
 ```
 
@@ -273,6 +275,25 @@ A workspace can be recorded as `Context(name: "workspace", type:
 "tog.workspace", value: ...)`; workspace shape and its session relationship are
 separate work. If workspace and toolset change as one logical operation, their
 events are appended atomically.
+
+### Instructions
+
+`Instruction` records durable, model-visible guidance. It carries a typed
+identity (`InstructionId`), a mandatory non-empty `source` recording where the
+guidance came from, and `content`. Setting an instruction appends an
+`InstructionSet` event; unsetting it appends an `InstructionUnset` event
+carrying the identity.
+
+The effective instructions are derived by replaying events in order: an
+`InstructionSet` for a new identity appends an instruction, for an existing
+identity replaces its value in place (preserving position), and an
+`InstructionUnset` removes the identity. All set and unset events remain in
+history. `ConversationView::instructions()` exposes the ordered effective
+instructions. Model drivers translate the effective instructions, bounded by an
+invocation's `input_through` event, into each provider's native
+system-instruction mechanism, preserving order and source. Discovery and
+loading of instructions from the environment are separate work and are not part
+of this model.
 
 ### Tools
 

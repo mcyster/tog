@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::{
     AssistantResponse, Automation, Context, ConversationEventId, ConversationEventPersistence,
+    Instruction, InstructionId, InstructionUnset, InvalidInstruction, InvalidInstructionId,
     InvalidModelResponse, InvalidModelSpecificEvent, InvalidUsage, InvalidUser, ModelContinuation,
     ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent,
     ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, Usage,
@@ -52,6 +53,15 @@ fn tool_definition(name: &str) -> ToolDefinition {
         Some(schemars::json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
+}
+
+fn instruction(id: &str, source: &str, content: &str) -> Instruction {
+    Instruction::try_new(
+        InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
+        source.to_owned(),
+        content.to_owned(),
+    )
+    .expect("the instruction should be valid")
 }
 
 #[test]
@@ -177,6 +187,17 @@ fn every_event_kind_keeps_its_stable_discriminator() {
                 .expect("the context should be valid"),
             ),
             "context",
+        ),
+        (
+            ConversationEventPayload::InstructionSet(instruction("style", "cli", "Be concise.")),
+            "instruction_set",
+        ),
+        (
+            ConversationEventPayload::InstructionUnset(InstructionUnset::new(
+                InstructionId::try_new("style".to_owned())
+                    .expect("the instruction id should be valid"),
+            )),
+            "instruction_unset",
         ),
         (ConversationEventPayload::Tools(tools), "tools"),
     ];
@@ -581,6 +602,17 @@ fn event_payloads_describe_themselves_concisely() {
             ),
             "context workspace (tog.workspace)".to_owned(),
         ),
+        (
+            ConversationEventPayload::InstructionSet(instruction("style", "cli", "Be concise.")),
+            "instruction_set style".to_owned(),
+        ),
+        (
+            ConversationEventPayload::InstructionUnset(InstructionUnset::new(
+                InstructionId::try_new("style".to_owned())
+                    .expect("the instruction id should be valid"),
+            )),
+            "instruction_unset style".to_owned(),
+        ),
         (ConversationEventPayload::Tools(tools), tools_description),
     ];
 
@@ -861,6 +893,164 @@ fn usage_rejects_an_inconsistent_provider_report() {
         Usage::try_new(None, None, None, None, None, None, Some(f64::NAN)),
         Err(InvalidUsage::CostMustBeNonNegative)
     ));
+}
+
+#[test]
+fn an_instruction_round_trips_identity_source_and_content() {
+    let instruction = instruction("style", "cli", "Be concise.");
+
+    let value = serde_json::to_value(&instruction).expect("the instruction should serialize");
+    assert_eq!(value["instruction_id"], "style");
+    assert_eq!(value["source"], "cli");
+    assert_eq!(value["content"], "Be concise.");
+    let restored: Instruction =
+        serde_json::from_value(value).expect("the instruction should deserialize");
+    assert_eq!(restored, instruction);
+    assert_eq!(restored.id().as_str(), "style");
+    assert_eq!(restored.source(), "cli");
+    assert_eq!(restored.content(), "Be concise.");
+}
+
+#[test]
+fn an_instruction_rejects_an_empty_source() {
+    assert_eq!(
+        Instruction::try_new(
+            InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+            String::new(),
+            "Be concise.".to_owned(),
+        ),
+        Err(InvalidInstruction::EmptySource)
+    );
+    assert_eq!(
+        Instruction::try_new(
+            InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+            "   ".to_owned(),
+            "Be concise.".to_owned(),
+        ),
+        Err(InvalidInstruction::EmptySource)
+    );
+}
+
+#[test]
+fn an_instruction_source_normalizes_surrounding_whitespace() {
+    let instruction = instruction("style", "  cli  ", "Be concise.");
+    assert_eq!(instruction.source(), "cli");
+}
+
+#[test]
+fn a_deserialized_instruction_with_an_empty_source_is_rejected() {
+    let error = serde_json::from_value::<Instruction>(json!({
+        "instruction_id": "style",
+        "source": "   ",
+        "content": "Be concise."
+    }))
+    .expect_err("an empty source must be rejected on deserialization");
+
+    assert!(
+        error
+            .to_string()
+            .contains("instruction source must not be empty"),
+        "the rejection must identify the source, was: {error}"
+    );
+}
+
+#[test]
+fn a_deserialized_instruction_normalizes_its_source() {
+    let restored: Instruction = serde_json::from_value(json!({
+        "instruction_id": "style",
+        "source": "  cli  ",
+        "content": "Be concise."
+    }))
+    .expect("a valid instruction should deserialize");
+
+    assert_eq!(
+        restored.source(),
+        "cli",
+        "surrounding whitespace must be trimmed during deserialization"
+    );
+}
+
+#[test]
+fn an_instruction_identity_rejects_an_empty_value() {
+    assert_eq!(
+        InstructionId::try_new(String::new()),
+        Err(InvalidInstructionId::Empty)
+    );
+    assert_eq!(
+        InstructionId::try_new("   ".to_owned()),
+        Err(InvalidInstructionId::Empty)
+    );
+}
+
+#[test]
+fn an_instruction_identity_normalizes_surrounding_whitespace() {
+    let id = InstructionId::try_new("  style  ".to_owned()).expect("the id should be valid");
+    assert_eq!(id.as_str(), "style");
+}
+
+#[test]
+fn an_instruction_rejects_empty_content() {
+    assert_eq!(
+        Instruction::try_new(
+            InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+            "cli".to_owned(),
+            String::new(),
+        ),
+        Err(InvalidInstruction::EmptyContent)
+    );
+    assert_eq!(
+        Instruction::try_new(
+            InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
+            "cli".to_owned(),
+            "   ".to_owned(),
+        ),
+        Err(InvalidInstruction::EmptyContent)
+    );
+}
+
+#[test]
+fn an_instruction_unset_round_trips_its_identity() {
+    let unset = InstructionUnset::new(
+        InstructionId::try_new("style".to_owned()).expect("the instruction id should be valid"),
+    );
+
+    let value = serde_json::to_value(&unset).expect("the unset should serialize");
+    assert_eq!(value["instruction_id"], "style");
+    let restored: InstructionUnset =
+        serde_json::from_value(value).expect("the unset should deserialize");
+    assert_eq!(restored, unset);
+    assert_eq!(restored.id().as_str(), "style");
+}
+
+#[test]
+fn instruction_events_round_trip_within_a_conversation_event() {
+    let conversation_id = ConversationId::new();
+    let set_event = record(
+        conversation_id,
+        ConversationEventPayload::InstructionSet(instruction("style", "cli", "Be concise.")),
+    );
+    let unset_event = record(
+        conversation_id,
+        ConversationEventPayload::InstructionUnset(InstructionUnset::new(
+            InstructionId::try_new("style".to_owned()).expect("the instruction id should be valid"),
+        )),
+    );
+
+    for event in [set_event, unset_event] {
+        let value = serde_json::to_value(&event).expect("the event should serialize");
+        assert_eq!(
+            value["instruction_id"], "style",
+            "the instruction identity must not collide with the event identity"
+        );
+        let restored: ConversationEvent =
+            serde_json::from_value(value).expect("the event should deserialize");
+        assert_eq!(restored, event);
+        assert_eq!(
+            restored.id(),
+            event.id(),
+            "the event identity must survive round-trip"
+        );
+    }
 }
 
 #[test]

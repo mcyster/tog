@@ -2,6 +2,7 @@ mod automation;
 mod context;
 mod error;
 mod event;
+mod instruction;
 mod model;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,9 @@ use tog_tool::ToolsetDefinition;
 
 pub use automation::{Automation, InvalidAutomation};
 pub use context::{Context, InvalidContext};
+pub use instruction::{
+    Instruction, InstructionId, InstructionUnset, InvalidInstruction, InvalidInstructionId,
+};
 pub use model::{
     AssistantResponse, InvalidAssistantResponse, InvalidModelData, InvalidModelId,
     InvalidModelRequest, InvalidModelResponse, InvalidModelSpecificEvent, InvalidProviderId,
@@ -70,6 +74,8 @@ pub enum ConversationEventPayload {
     ModelSpecificEvent(ModelSpecificEvent),
     Automation(Automation),
     Context(Context),
+    InstructionSet(Instruction),
+    InstructionUnset(InstructionUnset),
     Tools(ToolsetDefinition),
 }
 
@@ -93,4 +99,5 @@ pub enum InvalidConversationEvent {
     ModelSpecificEvent(InvalidModelSpecificEvent),
     Automation(InvalidAutomation),
     Context(InvalidContext),
+    InstructionSet(InvalidInstruction),
 }
