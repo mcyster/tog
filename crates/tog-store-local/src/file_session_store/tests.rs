@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use super::FileSessionStore;
 use tog_conversation::ConversationId;
-use tog_session::{Session, SessionKey, SessionStore, UnixSessionKey};
+use tog_session::{Session, SessionKey, SessionStore};
 
 #[derive(Clone)]
 struct TestSessionKey {
@@ -36,11 +36,6 @@ fn temporary_store() -> FileSessionStore {
 
 fn persisted_directory() -> PathBuf {
     std::env::temp_dir().join(format!("tog-session-persist-{}", uuid::Uuid::now_v7()))
-}
-
-fn unix_key(session_id: u32, boot_id: &str, leader_start_time: u64) -> UnixSessionKey {
-    UnixSessionKey::new(session_id, boot_id.to_owned(), leader_start_time)
-        .expect("the unix session key should be valid")
 }
 
 #[test]
@@ -158,10 +153,10 @@ fn concurrent_saves_from_separate_stores_leave_a_complete_session() {
 }
 
 #[test]
-fn equivalent_unix_session_identities_resolve_to_the_same_session() {
+fn equivalent_session_keys_resolve_to_the_same_session() {
     let store = temporary_store();
-    let first_key = unix_key(91011, "boot-id", 8192);
-    let equivalent_key = unix_key(91011, "boot-id", 8192);
+    let first_key = TestSessionKey::new("test", "same-value");
+    let equivalent_key = TestSessionKey::new("test", "same-value");
     let session = Session::selecting(ConversationId::new());
     store
         .save(&first_key, &session)
@@ -173,43 +168,43 @@ fn equivalent_unix_session_identities_resolve_to_the_same_session() {
 }
 
 #[test]
-fn recycled_session_identifiers_with_different_verification_resolve_independently() {
+fn keys_with_distinct_values_resolve_to_independent_sessions() {
     let store = temporary_store();
-    let original_key = unix_key(91011, "boot-id", 8192);
-    let recycled_key = unix_key(91011, "boot-id", 999999);
-    let original_session = Session::selecting(ConversationId::new());
-    let recycled_session = Session::selecting(ConversationId::new());
+    let first_key = TestSessionKey::new("test", "value-a");
+    let second_key = TestSessionKey::new("test", "value-b");
+    let first_session = Session::selecting(ConversationId::new());
+    let second_session = Session::selecting(ConversationId::new());
     store
-        .save(&original_key, &original_session)
-        .expect("the original session should save");
+        .save(&first_key, &first_session)
+        .expect("the first session should save");
     store
-        .save(&recycled_key, &recycled_session)
-        .expect("the recycled session should save");
+        .save(&second_key, &second_session)
+        .expect("the second session should save");
     assert_eq!(
-        store.get(&original_key).expect("get should succeed"),
-        Some(original_session)
+        store.get(&first_key).expect("get should succeed"),
+        Some(first_session)
     );
     assert_eq!(
-        store.get(&recycled_key).expect("get should succeed"),
-        Some(recycled_session)
+        store.get(&second_key).expect("get should succeed"),
+        Some(second_session)
     );
 }
 
 #[test]
 fn different_key_namespaces_cannot_collide() {
     let store = temporary_store();
-    let unix_key = unix_key(91011, "boot-id", 8192);
-    let other_namespace_key = TestSessionKey::new("web", unix_key.value());
+    let unix_namespace_key = TestSessionKey::new("unix-session", "shared-value");
+    let other_namespace_key = TestSessionKey::new("web", "shared-value");
     let unix_session = Session::selecting(ConversationId::new());
     let other_session = Session::selecting(ConversationId::new());
     store
-        .save(&unix_key, &unix_session)
+        .save(&unix_namespace_key, &unix_session)
         .expect("the unix session should save");
     store
         .save(&other_namespace_key, &other_session)
         .expect("the other session should save");
     assert_eq!(
-        store.get(&unix_key).expect("get should succeed"),
+        store.get(&unix_namespace_key).expect("get should succeed"),
         Some(unix_session)
     );
     assert_eq!(
@@ -219,7 +214,7 @@ fn different_key_namespaces_cannot_collide() {
 }
 
 #[test]
-fn an_unrelated_session_key_implementation_works_without_store_changes() {
+fn an_independent_session_key_implementation_works_without_store_changes() {
     let store = temporary_store();
     let session = Session::selecting(ConversationId::new());
     let key = TestSessionKey::new("test", "unrelated-value");

@@ -3,7 +3,7 @@ use std::fmt::{Display, Formatter};
 use std::io;
 use std::str::FromStr;
 
-use crate::session::SessionKey;
+use tog_session::SessionKey;
 
 const SESSION_ID_FIELD: usize = 6;
 const START_TIME_FIELD: usize = 22;
@@ -11,9 +11,6 @@ const PARENTHESIZED_NAME_SKIP: usize = 2;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnixSessionKey {
-    session_id: u32,
-    boot_id: String,
-    leader_start_time: u64,
     value: String,
 }
 
@@ -27,12 +24,7 @@ impl UnixSessionKey {
             return Err(InvalidUnixSessionKey::EmptyBootId);
         }
         let value = format!("{session_id}:{boot_id}:{leader_start_time}");
-        Ok(Self {
-            session_id,
-            boot_id,
-            leader_start_time,
-            value,
-        })
+        Ok(Self { value })
     }
 
     #[cfg(target_os = "linux")]
@@ -51,18 +43,6 @@ impl UnixSessionKey {
             io::ErrorKind::Unsupported,
             "unix session keys require a Linux kernel",
         ))
-    }
-
-    pub fn session_id(&self) -> u32 {
-        self.session_id
-    }
-
-    pub fn boot_id(&self) -> &str {
-        &self.boot_id
-    }
-
-    pub fn leader_start_time(&self) -> u64 {
-        self.leader_start_time
     }
 }
 

@@ -1,4 +1,5 @@
 mod command_line;
+mod unix_session_key;
 
 use std::process::ExitCode;
 

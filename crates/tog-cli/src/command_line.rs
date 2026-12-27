@@ -7,6 +7,7 @@ use std::str::FromStr;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use crate::unix_session_key::UnixSessionKey;
 use prompt::UserPrompt;
 use tog_context::environment::Environment;
 use tog_conversation::{
@@ -19,7 +20,7 @@ use tog_driver_openrouter_completions::OpenRouterCompletionsModelDriver;
 use tog_driver_openrouter_responses::OpenRouterResponsesModelDriver;
 use tog_engine::{ConversationSession, ConversationSessionProgress, ConversationSessionResult};
 use tog_model_driver::ModelDriver;
-use tog_session::{Session, SessionStore, UnixSessionKey};
+use tog_session::{Session, SessionStore};
 use tog_store_local::{
     ConversationEventRecord, FileAssetStore, FileConversationStore, FileSessionStore,
 };

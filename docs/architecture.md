@@ -42,10 +42,10 @@ together.
 | Foundation | `tog-tool` | Defines a tool and its portable description, and a toolset as a versioned collection of tools. | — |
 | Foundation | `tog-conversation` | Defines the conversation, its events, and the storage contracts that preserve it: conversations, stores, and assets. | `tog-tool` |
 | Foundation | `tog-model-driver` | Defines the contract through which a model participates in a conversation, with its input, output, and error types. | `tog-conversation`, `tog-tool` |
-| Foundation | `tog-session` | Remembers the participant's current conversation selection, defines the session persistence contract, and the `SessionKey` identity abstraction a surface uses to name a session. | `tog-conversation` |
+| Foundation | `tog-session` | Remembers the participant's current conversation selection, defines the session persistence contract, and the `SessionKey` identity contract a surface uses to name a session. It hosts no concrete session key. | `tog-conversation` |
 | Runtime | `tog-context` | Resolves the environment available to the application. | — |
 | Runtime | `tog-engine` | Runs conversations, invokes models, dispatches tool calls and records outcomes. | `tog-conversation`, `tog-model-driver`, `tog-tool` |
-| Application | `tog-cli` | Handles command-line interaction, resolves the participant's session, and selects the driver, stores and tools. | runtime and foundation crates |
+| Application | `tog-cli` | Handles command-line interaction, resolves the participant's session with `UnixSessionKey`, and selects the driver, stores and tools. | runtime and foundation crates |
 
 The boundaries exist so each concept stays independent of the others' machines:
 
@@ -79,12 +79,14 @@ crate. A tool family can share services and state within that crate.
 ### How the CLI runs a conversation
 
 A session key identifies the participant's session within the namespace of one
-surface. The `tog_session::SessionKey` trait exposes only a namespace and a
-value, so the session domain and its stores never enumerate the surfaces that
-use them. Each surface provides its own key implementation; the CLI provides
+surface. The `tog_session::SessionKey` contract exposes only a namespace and a
+value, so the session domain and its stores never enumerate or depend on the
+surfaces that use them. `tog-session` defines the contract but hosts no concrete
+key. Each surface provides its own implementation; the CLI provides
 `UnixSessionKey`, which identifies a Unix session by its session identifier,
 boot identifier, and session leader's start time so recycled identifiers are
-treated as new sessions.
+treated as new sessions. Introducing another surface requires implementing
+`SessionKey` in that surface without changing `tog-session` or any store.
 
 The CLI selects a driver and local storage. It derives a `UnixSessionKey` from
 the current process, reads that session's current conversation selection, and

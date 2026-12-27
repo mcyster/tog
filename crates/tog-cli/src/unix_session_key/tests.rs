@@ -1,5 +1,5 @@
 use super::{InvalidUnixSessionKey, UnixSessionKey, parse_session_id, parse_start_time};
-use crate::session::SessionKey;
+use tog_session::SessionKey;
 
 const SAMPLE_STAT: &str = concat!(
     "1234 (bash) S 5678 5678 91011 1024 2048 0 0 0 0 0 0 0 0 20 0 1 0 58240043 8192 ",
