@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use tog::tool::Tool;
-use tog::toolset::{InvalidToolset, Toolset};
+use tog::toolset::{InvalidToolset, StaticToolset};
 
 const DEFAULT_WAIT_SECONDS: u64 = 30;
 const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
@@ -21,7 +21,7 @@ const DEFAULT_INLINE_OUTPUT_BYTES: u64 = 64 * 1024;
 pub struct ShellToolset;
 
 impl ShellToolset {
-    pub fn new_toolset() -> Result<Toolset, InvalidToolset> {
+    pub fn new_toolset() -> Result<StaticToolset, InvalidToolset> {
         let service = Arc::new(service::ShellService::new());
         let tools: Vec<Box<dyn Tool>> = vec![
             Box::new(tools::ShellExecuteTool::new(Arc::clone(&service))),
@@ -29,7 +29,7 @@ impl ShellToolset {
             Box::new(tools::ShellCancelTool::new(Arc::clone(&service))),
             Box::new(tools::StreamReadTool::new(Arc::clone(&service))),
         ];
-        Toolset::try_new(tools)
+        StaticToolset::try_new(tools)
     }
 }
 

@@ -13,6 +13,7 @@ use tog::conversation::{
     ConversationEvent, ConversationEventPayload, ConversationId, ModelId, TurnOutcome, UserContent,
 };
 use tog::model_driver::ModelDriver;
+use tog::toolset::Toolset;
 use tog_context::environment::Environment;
 use tog_driver_gemini_interactions::GeminiInteractionsModelDriver;
 use tog_driver_openai::OpenAiModelDriver;
@@ -88,7 +89,7 @@ impl CommandLine {
                         Box::new(GeminiInteractionsModelDriver::from_environment(model)?)
                     }
                 };
-                let toolset = ShellToolset::new_toolset()?;
+                let toolset: Box<dyn Toolset> = Box::new(ShellToolset::new_toolset()?);
                 let conversation_session = match arguments.conversation {
                     Some(conversation_id) => ConversationSession::open(
                         conversation_id,

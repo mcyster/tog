@@ -111,15 +111,19 @@ after a crash is not crash-safe.
 
 ## Toolsets
 
-A `Toolset` is an immutable, versioned collection of tools with unique names:
-iteration and lookup, a `ToolsetDefinition` (version plus tool definitions),
-and construction. Concrete implementations construct their toolsets. For
-example, `ShellToolset` builds a toolset of the four shell tools sharing one
-shell service; the CLI supplies that toolset to each session.
+A `Toolset` is the contract for a collection of available capabilities: it
+exposes the portable `ToolsetDefinition` (version plus tool definitions) and
+lookup by name. How the capabilities are stored, composed, and resolved is an
+implementation decision. `StaticToolset` is the concrete implementation,
+holding its tools and definition with storage and indexing kept private.
+Consumers that need a toolset depend on the `Toolset` contract; the execution
+engine, for example, holds a `Box<dyn Toolset>`. Concrete construction sites
+may depend on `StaticToolset`.
 
-A toolset is constructed from individual tools with `Toolset::try_new`, and
-from other toolsets with `Toolset::try_combine`, making composition a natural
-part of construction. `ToolsetDefinition` owns the validity and version of a
+`StaticToolset` is constructed from individual tools with
+`StaticToolset::try_new`, and from other `StaticToolset` values with
+`StaticToolset::try_combine`, making composition a natural part of
+construction. `ToolsetDefinition` owns the validity and version of a
 collection of tool definitions: it is constructed with `ToolsetDefinition::try_new` from portable definitions alone — no executable tools and no caller-supplied
 version — and it enforces unique tool names while deriving the version
 deterministically from the complete definitions. Deserialization applies the
@@ -130,8 +134,9 @@ trusts the definitions of its tools. Individual tools carry no version.
 
 The version hashes the complete definitions in a canonical format sorted by
 tool name; construction order and composition grouping have no effect. The
-executable `Toolset` delegates construction of its portable definition to
-`ToolsetDefinition`; it owns the executable tools and their lookup.
+executable `StaticToolset` delegates construction of its portable definition
+to `ToolsetDefinition::try_new`; it keeps its own executable tools and their
+lookup, consistent with its definition for the toolset's lifetime.
 
 The session is supplied with a Toolset at construction and retains it across
 model invocations. Before an invocation it compares the toolset version with

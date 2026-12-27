@@ -9,9 +9,10 @@ modules. `tog::toolset` depends on `tog::tool`. Neither depends on conversations
 or model drivers.
 `tog::tool` holds an individual tool, its MCP-conforming
 `ToolDefinition`, `ToolName`, and the failure type a tool returns; `tog::toolset`
-holds the versioned `Toolset`, the portable `ToolsetDefinition`, and
-construction and composition. Stored conversations are not migrated and no
-compatibility code exists for the old tool APIs or event formats.
+holds the `Toolset` contract, the concrete `StaticToolset`, the portable
+`ToolsetDefinition`, and construction and composition. Stored conversations
+are not migrated and no compatibility code exists for the old tool APIs or
+event formats.
 
 Two refinements were agreed after this plan was merged and are implemented:
 the toolset version derives deterministically from the complete tool
@@ -33,24 +34,29 @@ refresh, and implementation versioning, may later become explicit operations.
 - **Tool** exposes its `ToolDefinition` and the ability to execute the
   operation. A tool is meaningful on its own: it can be defined, implemented,
   invoked, and tested without belonging to a toolset.
-- **Toolset** is an immutable collection of tools with unique names. It owns
-  executable tools and their lookup and exposes its `ToolsetDefinition`. The
-  caller executes the selected tool.
+- **Toolset** is the contract for a collection of available capabilities:
+  its `ToolsetDefinition` and lookup by name. How capabilities are stored,
+  composed, and resolved is an implementation decision. The caller executes
+  the selected tool.
+- **StaticToolset** is the concrete toolset implementation. It stores its
+  executable tools and their index privately, exposes the trait contract,
+  and keeps its definition consistent with its tools for its lifetime.
 - **ToolsetDefinition** owns the validity and version of a collection of tool
   definitions. It is independently constructible from portable definitions
   without executable tools, enforces unique names, and is immutable and JSON
   serializable.
 
-Concrete implementations construct their toolsets. A toolset is built from
-individual tools with `Toolset::try_new` and from other toolsets with
-`Toolset::try_combine`, so composition is a natural part of construction;
-`Toolset` delegates construction of its portable definition to
-`ToolsetDefinition::try_new`. `ToolDefinition` owns the validity of an
-individual definition: construction and deserialization enforce its
-invariants, so a `ToolsetDefinition` can trust one. A concrete tool may itself
-hold a reference to a toolset — for example, discovery tools that operate
-against another toolset — without special support in the `Tool` or `Toolset`
-contracts.
+Concrete implementations construct their toolsets. `StaticToolset` is built
+from individual tools with `StaticToolset::try_new` and from other
+`StaticToolset` values with `StaticToolset::try_combine`, so composition is a
+natural part of construction; it delegates construction of its portable
+definition to `ToolsetDefinition::try_new`. `ToolDefinition` owns the validity
+of an individual definition: construction and deserialization enforce its
+invariants, so a `ToolsetDefinition` can trust one. Consumers that need a
+toolset depend on the `Toolset` contract; concrete construction sites may
+depend on `StaticToolset`. A concrete tool may itself hold a reference to a
+toolset — for example, discovery tools that operate against another toolset —
+without special support in the `Tool` or `Toolset` contracts.
 
 ## Runtime authorization
 
@@ -124,8 +130,13 @@ pub trait Tool: Send + Sync {
     fn execute(&self, arguments: Value) -> Result<Value, OperationFailure>;
 }
 
-// tog::toolset — the versioned collection and its portable description.
-pub struct Toolset { ... }
+// tog::toolset — the contract, its concrete implementation, and the portable description.
+pub trait Toolset: Send + Sync {
+    fn definition(&self) -> &ToolsetDefinition;
+    fn get(&self, name: &ToolName) -> Option<&dyn Tool>;
+}
+
+pub struct StaticToolset { ... }
 
 pub struct ToolsetVersion(String);
 
@@ -140,13 +151,9 @@ impl ToolsetDefinition {
     pub fn tools(&self) -> &[ToolDefinition];
 }
 
-impl Toolset {
+impl StaticToolset {
     pub fn try_new(tools: Vec<Box<dyn Tool>>) -> Result<Self, InvalidToolset>;
-    pub fn try_combine(toolsets: Vec<Toolset>) -> Result<Self, InvalidToolset>;
-    pub fn version(&self) -> &ToolsetVersion;
-    pub fn tools(&self) -> impl Iterator<Item = &dyn Tool>;
-    pub fn get(&self, name: &ToolName) -> Option<&dyn Tool>;
-    pub fn definition(&self) -> &ToolsetDefinition;
+    pub fn try_combine(toolsets: Vec<StaticToolset>) -> Result<Self, InvalidToolset>;
 }
 ```
 
@@ -173,32 +180,39 @@ Implemented in one change:
 1. Introduced `tog::tool` and `tog::toolset` as sibling modules within the
    `tog` crate. `tool` holds `ToolName`, the MCP-conforming `ToolDefinition`,
    the executable `Tool` trait, and the `OperationFailure` type; `toolset`
-   holds `Toolset`, `ToolsetDefinition`, `ToolsetVersion`, construction, and
-   composition. Neither module depends on conversations, model drivers, or
-   execution orchestration.
+   holds the `Toolset` contract, the concrete `StaticToolset`,
+   `ToolsetDefinition`, `ToolsetVersion`, construction, and composition.
+   Neither module depends on conversations, model drivers, or execution
+   orchestration.
 2. Removed `ToolProvider` and `CompositeToolProvider`. Toolsets are constructed
-   from individual tools and from other toolsets; concrete implementations
-   construct their own toolsets (`ShellToolset` builds the shell tools sharing
-   one shell service). `ToolDefinition` owns its own validity, enforced at
-   construction and deserialization, and `ToolsetDefinition` owns the
-   collection's validity and version, so the toolset trusts its definitions.
+   from individual tools and from other concrete toolsets; concrete
+   implementations construct their own toolsets (`ShellToolset` builds the
+   shell tools sharing one shell service). `ToolDefinition` owns its own
+   validity, enforced at construction and deserialization, and
+   `ToolsetDefinition` owns the collection's validity and version, so the
+   toolset trusts its definitions.
 3. The conversation records the portable `ToolsetDefinition`; the session is
-   supplied with the corresponding executable `Toolset` and retains it across
-   model invocations. Automatic discovery before each invocation is removed.
+   supplied with the corresponding executable `Toolset` contract object and
+   retains it across model invocations. Automatic discovery before each
+   invocation is removed.
 4. Updated consumers directly: shell tools implement the `tool` contract,
    model drivers read the portable definition through the conversation, and
    conversation, engine, and CLI tests reflect the new modules and lifecycle.
+   The engine depends on the `Toolset` contract only; the CLI, as a concrete
+   construction site, depends on `StaticToolset` through `ShellToolset`.
 
 The follow-up on version ownership is implemented: `ToolsetDefinition::try_new`
-moves version derivation and duplicate-name checks from `Toolset`, so a caller
-with only the definitions can construct a valid toolset description without
-executable tools or a caller-supplied version, and `Toolset` delegates to that
-same constructor. Deserialization rejects duplicate names and a recorded
-version that disagrees with the definitions. A version supplied to a
-`ToolsetDefinition` by a caller is not possible: no such constructor exists.
+moves version derivation and duplicate-name checks from the concrete toolset,
+so a caller with only the definitions can construct a valid toolset
+description without executable tools or a caller-supplied version, and
+`StaticToolset` delegates to that same constructor. Deserialization rejects
+duplicate names and a recorded version that disagrees with the definitions. A
+version supplied to a `ToolsetDefinition` by a caller is not possible: no such
+constructor exists.
 
-The shell toolset and composition tests exercise the contract. No MCP server
-and no new policy engine were required.
+The `Toolset` trait is implemented by `StaticToolset` and by the shell
+toolset. The shell toolset and composition tests exercise the contract. No MCP
+server and no new policy engine were required.
 
 ## Verification
 
@@ -220,11 +234,25 @@ and no new policy engine were required.
   fixtures round trip: minimal and complete definitions, optional and unknown
   attributes, namespaced `_meta`, rejected non-object input schema roots, and
   any output schema root are covered by contract tests.
+- The `Toolset` contract is exercised independently of its implementation: a
+  contract test resolves and describes tools through `Box<dyn Toolset>`, and
+  the engine's session depends on the contract while the CLI constructs a
+  concrete `StaticToolset` via `ShellToolset`.
 - Authorization and MCP remain design constraints preserved by the contract;
   this change does not implement either, and discovery tools that operate on
   toolsets are not implemented.
 
 ## Future direction
+
+### Alternative toolset implementations
+
+`Toolset` is a contract, so composite, filtered, indexed, or lazily resolved
+toolsets are possible implementations with different storage, composition,
+and resolution decisions. The current borrowed lookup — `get(&self) ->
+Option<&dyn Tool>` — may need revisiting if lazy or remote resolution becomes
+a concrete requirement, for example returning a future or an owned handle.
+None of these alternatives are implemented; no `ToolProvider` abstraction is
+introduced.
 
 ### Should Tog map tool definitions at the MCP boundary?
 

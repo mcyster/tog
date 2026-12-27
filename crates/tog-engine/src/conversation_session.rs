@@ -29,7 +29,7 @@ pub struct ConversationSession<Store: ConversationStore> {
     conversation_id: ConversationId,
     conversation_store: Store,
     model_driver: Box<dyn ModelDriver>,
-    toolset: Toolset,
+    toolset: Box<dyn Toolset>,
     expected_head: Cell<Option<ConversationEventId>>,
 }
 
@@ -37,7 +37,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
     pub fn create(
         conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
-        toolset: Toolset,
+        toolset: Box<dyn Toolset>,
     ) -> Self {
         Self {
             conversation_id: ConversationId::new(),
@@ -52,7 +52,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         conversation_id: ConversationId,
         conversation_store: Store,
         model_driver: Box<dyn ModelDriver>,
-        toolset: Toolset,
+        toolset: Box<dyn Toolset>,
     ) -> ConversationSessionResult<Self> {
         let conversation = conversation_store.get(conversation_id)?;
         let expected_head = conversation.events().last().map(|event| event.id());
@@ -287,7 +287,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
             }
 
             for (tool_request_id, request) in &tool_requests {
-                let outcome = resolve_tool_request(&self.toolset, request).await;
+                let outcome = resolve_tool_request(self.toolset.as_ref(), request).await;
                 self.append(vec![self.complete_event(
                     ConversationEventPayload::ToolResponse(ToolResponse::new(
                         *tool_request_id,
@@ -390,7 +390,7 @@ fn pending_user_id(conversation: &dyn Conversation) -> Option<ConversationEventI
         })
 }
 
-async fn resolve_tool_request(toolset: &Toolset, request: &ToolRequest) -> ToolOutcome {
+async fn resolve_tool_request(toolset: &dyn Toolset, request: &ToolRequest) -> ToolOutcome {
     let Some(tool) = toolset.get(request.tool_name()) else {
         let failure = OperationFailure::try_new(
             FailureCategory::UnknownTool,

@@ -4,7 +4,7 @@ use std::fmt::{Display, Formatter};
 
 use sha2::{Digest, Sha256};
 
-use super::{InvalidToolset, Toolset, ToolsetDefinition, ToolsetVersion};
+use super::{InvalidToolset, StaticToolset, ToolsetDefinition, ToolsetVersion};
 use crate::tool::Tool;
 
 impl ToolsetDefinition {
@@ -15,14 +15,14 @@ impl ToolsetDefinition {
     }
 }
 
-impl Toolset {
+impl StaticToolset {
     pub fn try_new(tools: Vec<Box<dyn Tool>>) -> Result<Self, InvalidToolset> {
         let definitions = tools.iter().map(|tool| tool.definition().clone()).collect();
         let definition = ToolsetDefinition::try_new(definitions)?;
         Ok(Self { tools, definition })
     }
 
-    pub fn try_combine(toolsets: Vec<Toolset>) -> Result<Self, InvalidToolset> {
+    pub fn try_combine(toolsets: Vec<StaticToolset>) -> Result<Self, InvalidToolset> {
         let mut tools = Vec::new();
         for toolset in toolsets {
             tools.extend(toolset.tools);

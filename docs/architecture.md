@@ -13,7 +13,7 @@ boundaries and future changes.
 | Concept | Responsibility |
 | --- | --- |
 | Conversation | Immutable, ordered events and their meaning; shared references, context, and recorded toolset definitions |
-| Tools | A tool describes and executes one capability. A toolset groups tools with unique names; its `ToolsetDefinition` owns the collection's validity and version, derived from the tool definitions. |
+| Tools | A tool describes and executes one capability. A `Toolset` is the contract for a collection of available capabilities; `ToolsetDefinition` owns the collection's validity and version, derived from the tool definitions. |
 | Model driver | Translate bounded conversation input and provider output; preserve portable meaning alongside provider-specific state |
 | Execution | Commit requests, invoke models, execute tools, and record call and turn outcomes |
 | Storage | Persist events and immutable assets behind contracts; keep filesystem mechanics outside event meaning |
@@ -58,10 +58,12 @@ crate. A tool family can share services and state within that crate.
 ### How the CLI runs a conversation
 
 The CLI selects a driver and local storage. It builds a shell toolset and
-passes it to the engine. `ConversationSession` retains the executable `Toolset`
-across model invocations. The conversation records its portable
-`ToolsetDefinition` so the driver can present the tools to the model.
-The engine executes requested tools sequentially against the retained toolset.
+passes it to the engine through the `Toolset` contract. `ConversationSession`
+retains the executable toolset across model invocations. The conversation
+records its portable `ToolsetDefinition` so the driver can present the tools
+to the model. The engine executes requested tools sequentially against the
+retained toolset and depends only on the contract, never on a concrete
+toolset implementation.
 
 The context/session model must not be inferred from the existing
 `ConversationSession` name. Daemon scheduling, automatic recovery and retries,

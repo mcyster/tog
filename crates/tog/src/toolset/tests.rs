@@ -4,7 +4,10 @@ use schemars::{JsonSchema, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{InvalidToolset, InvalidToolsetVersion, Toolset, ToolsetDefinition, ToolsetVersion};
+use super::{
+    InvalidToolset, InvalidToolsetVersion, StaticToolset, Toolset, ToolsetDefinition,
+    ToolsetVersion,
+};
 use crate::tool::{FailureCategory, OperationFailure, Tool, ToolDefinition, ToolName};
 
 #[derive(Deserialize, JsonSchema, Serialize)]
@@ -228,19 +231,26 @@ fn a_toolset_definition_rejects_an_invalid_tool_on_deserialization() {
 
 #[test]
 fn a_toolset_derives_a_stable_version_from_its_definitions() {
-    let first = Toolset::try_new(vec![named_tool("echo"), named_tool("greet")])
+    let first = StaticToolset::try_new(vec![named_tool("echo"), named_tool("greet")])
         .expect("the toolset should be valid");
-    let second = Toolset::try_new(vec![named_tool("greet"), named_tool("echo")])
+    let second = StaticToolset::try_new(vec![named_tool("greet"), named_tool("echo")])
         .expect("the toolset should be valid");
 
-    assert_eq!(first.version(), second.version());
-    assert!(first.version().as_str().starts_with("toolset_"));
+    assert_eq!(first.definition().version(), second.definition().version());
+    assert!(
+        first
+            .definition()
+            .version()
+            .as_str()
+            .starts_with("toolset_")
+    );
 }
 
 #[test]
 fn a_toolset_version_changes_when_a_definition_changes() {
-    let original = Toolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
-    let changed = Toolset::try_new(vec![Box::new(EchoTool {
+    let original =
+        StaticToolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
+    let changed = StaticToolset::try_new(vec![Box::new(EchoTool {
         definition: tool_definition(
             "echo",
             "Echo a message loudly.".to_owned(),
@@ -249,25 +259,30 @@ fn a_toolset_version_changes_when_a_definition_changes() {
     })])
     .expect("the toolset should be valid");
 
-    assert_ne!(original.version(), changed.version());
+    assert_ne!(
+        original.definition().version(),
+        changed.definition().version()
+    );
 }
 
 #[test]
 fn a_toolset_rejects_duplicate_names() {
     assert!(matches!(
-        Toolset::try_new(vec![named_tool("echo"), named_tool("echo")]),
+        StaticToolset::try_new(vec![named_tool("echo"), named_tool("echo")]),
         Err(InvalidToolset::DuplicateToolName { name }) if name.as_str() == "echo"
     ));
 }
 
 #[test]
 fn a_toolset_lists_and_looks_up_tools() {
-    let toolset = Toolset::try_new(vec![named_tool("echo"), named_tool("greet")])
+    let toolset = StaticToolset::try_new(vec![named_tool("echo"), named_tool("greet")])
         .expect("the toolset should be valid");
 
     let names = toolset
+        .definition()
         .tools()
-        .map(|tool| tool.definition().name().as_str())
+        .iter()
+        .map(|definition| definition.name().as_str())
         .collect::<Vec<_>>();
     assert_eq!(names, ["echo", "greet"]);
     let echo = ToolName::try_new("echo".to_owned()).expect("the tool name should be valid");
@@ -283,39 +298,69 @@ fn a_toolset_lists_and_looks_up_tools() {
 
 #[test]
 fn an_empty_toolset_is_valid_and_has_a_version() {
-    let toolset = Toolset::try_new(Vec::new()).expect("an empty toolset should be valid");
-    assert_eq!(toolset.tools().count(), 0);
+    let toolset = StaticToolset::try_new(Vec::new()).expect("an empty toolset should be valid");
+    assert!(toolset.definition().tools().is_empty());
     assert_eq!(toolset.definition().tools().len(), 0);
-    assert!(toolset.version().as_str().starts_with("toolset_"));
+    assert!(
+        toolset
+            .definition()
+            .version()
+            .as_str()
+            .starts_with("toolset_")
+    );
 }
 
 #[test]
 fn a_toolset_exposes_its_definition() {
-    let toolset = Toolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
+    let toolset =
+        StaticToolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
     let definition = toolset.definition();
 
-    assert_eq!(definition.version(), toolset.version());
+    assert_eq!(definition.version(), toolset.definition().version());
     assert_eq!(definition.tools().len(), 1);
     assert_eq!(definition.tools()[0].name().as_str(), "echo");
 }
 
 #[test]
+fn a_static_toolset_implements_the_toolset_contract() {
+    let toolset: Box<dyn Toolset> = Box::new(
+        StaticToolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid"),
+    );
+    let echo = ToolName::try_new("echo".to_owned()).expect("the tool name should be valid");
+    let unknown = ToolName::try_new("missing".to_owned()).expect("the tool name should be valid");
+    assert_eq!(
+        toolset
+            .get(&echo)
+            .map(|tool| tool.definition().name().as_str()),
+        Some("echo")
+    );
+    assert!(toolset.get(&unknown).is_none());
+    assert_eq!(toolset.definition().tools().len(), 1);
+    assert_eq!(toolset.definition().tools()[0].name().as_str(), "echo");
+}
+
+#[test]
 fn combining_toolsets_combines_their_tools() {
-    let first = Toolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
-    let second = Toolset::try_new(vec![named_tool("greet")]).expect("the toolset should be valid");
+    let first =
+        StaticToolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
+    let second =
+        StaticToolset::try_new(vec![named_tool("greet")]).expect("the toolset should be valid");
 
     let combined =
-        Toolset::try_combine(vec![first, second]).expect("the combination should be valid");
+        StaticToolset::try_combine(vec![first, second]).expect("the combination should be valid");
     let names = combined
+        .definition()
         .tools()
-        .map(|tool| tool.definition().name().as_str())
+        .iter()
+        .map(|definition| definition.name().as_str())
         .collect::<Vec<_>>();
     assert_eq!(names, ["echo", "greet"]);
     assert_eq!(combined.definition().tools().len(), 2);
     assert_eq!(
-        combined.version(),
-        Toolset::try_new(vec![named_tool("echo"), named_tool("greet")])
+        combined.definition().version(),
+        StaticToolset::try_new(vec![named_tool("echo"), named_tool("greet")])
             .expect("the direct toolset should be valid")
+            .definition()
             .version(),
         "composition grouping must not affect the version"
     );
@@ -323,36 +368,38 @@ fn combining_toolsets_combines_their_tools() {
 
 #[test]
 fn combining_toolsets_is_independent_of_order() {
-    let first = Toolset::try_combine(vec![
-        Toolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid"),
-        Toolset::try_new(vec![named_tool("greet")]).expect("the toolset should be valid"),
+    let first = StaticToolset::try_combine(vec![
+        StaticToolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid"),
+        StaticToolset::try_new(vec![named_tool("greet")]).expect("the toolset should be valid"),
     ])
     .expect("the combination should be valid");
-    let second = Toolset::try_combine(vec![
-        Toolset::try_new(vec![named_tool("greet")]).expect("the toolset should be valid"),
-        Toolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid"),
+    let second = StaticToolset::try_combine(vec![
+        StaticToolset::try_new(vec![named_tool("greet")]).expect("the toolset should be valid"),
+        StaticToolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid"),
     ])
     .expect("the combination should be valid");
-    assert_eq!(first.version(), second.version());
+    assert_eq!(first.definition().version(), second.definition().version());
 }
 
 #[test]
 fn combining_toolsets_rejects_duplicate_names_across_members() {
-    let first = Toolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
-    let second = Toolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
+    let first =
+        StaticToolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
+    let second =
+        StaticToolset::try_new(vec![named_tool("echo")]).expect("the toolset should be valid");
 
     assert!(matches!(
-        Toolset::try_combine(vec![first, second]),
+        StaticToolset::try_combine(vec![first, second]),
         Err(InvalidToolset::DuplicateToolName { name }) if name.as_str() == "echo"
     ));
 }
 
 #[test]
 fn combining_empty_toolsets_produces_an_empty_toolset() {
-    let combined = Toolset::try_combine(vec![
-        Toolset::try_new(Vec::new()).expect("an empty toolset should be valid"),
-        Toolset::try_new(Vec::new()).expect("an empty toolset should be valid"),
+    let combined = StaticToolset::try_combine(vec![
+        StaticToolset::try_new(Vec::new()).expect("an empty toolset should be valid"),
+        StaticToolset::try_new(Vec::new()).expect("an empty toolset should be valid"),
     ])
     .expect("combining empty toolsets should be valid");
-    assert_eq!(combined.tools().count(), 0);
+    assert!(combined.definition().tools().is_empty());
 }

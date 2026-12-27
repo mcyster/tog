@@ -22,7 +22,7 @@ use tog::model_driver::{
     TurnInput,
 };
 use tog::tool::{FailureCategory, OperationFailure, Tool, ToolDefinition, ToolName};
-use tog::toolset::Toolset;
+use tog::toolset::{StaticToolset, Toolset};
 use tog_store_local::FileConversationStore;
 use tog_tool_shell::ShellToolset;
 
@@ -298,12 +298,12 @@ impl ModelDriver for SharedScriptedDriver {
     }
 }
 
-fn shell_toolset() -> Toolset {
-    ShellToolset::new_toolset().expect("the shell toolset should be valid")
+fn shell_toolset() -> Box<dyn Toolset> {
+    Box::new(ShellToolset::new_toolset().expect("the shell toolset should be valid"))
 }
 
-fn empty_toolset() -> Toolset {
-    Toolset::try_new(Vec::new()).expect("an empty toolset should be valid")
+fn empty_toolset() -> Box<dyn Toolset> {
+    Box::new(StaticToolset::try_new(Vec::new()).expect("an empty toolset should be valid"))
 }
 
 #[derive(Clone)]
@@ -355,9 +355,11 @@ impl Tool for ObservingTool {
     }
 }
 
-fn observing_toolset() -> Toolset {
-    Toolset::try_new(vec![Box::new(ObservingTool::new())])
-        .expect("the observing toolset should be valid")
+fn observing_toolset() -> Box<dyn Toolset> {
+    Box::new(
+        StaticToolset::try_new(vec![Box::new(ObservingTool::new())])
+            .expect("the observing toolset should be valid"),
+    )
 }
 
 fn loaded_events(
@@ -627,8 +629,8 @@ async fn multiple_requests_execute_sequentially_in_request_order() {
     let observing_tool = ObservingTool::new();
     let maximum_active = Arc::clone(&observing_tool.maximum_active);
     let executions = Arc::clone(&observing_tool.executions);
-    let toolset =
-        Toolset::try_new(vec![Box::new(observing_tool)]).expect("the toolset should be valid");
+    let toolset = StaticToolset::try_new(vec![Box::new(observing_tool)])
+        .expect("the toolset should be valid");
     let driver = Arc::new(ScriptedDriver::new(vec![
         vec![
             tool_request("observe", json!({ "order": "first" })),
@@ -640,7 +642,7 @@ async fn multiple_requests_execute_sequentially_in_request_order() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        toolset,
+        Box::new(toolset),
     );
     session
         .add_user_request(user_content("run both"))
