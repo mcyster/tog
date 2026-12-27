@@ -46,10 +46,30 @@ The command writes progress, the conversation ID, and a description of each
 committed event to standard error. Model-event messages (like reasoning steps)
 are admitted by the selected verbosity. The assistant response is written to
 standard output, so the final result can be piped or redirected on its own.
-Continue the conversation with that ID:
+
+Each shell remembers its current conversation. A plain turn continues it,
+creating and selecting a new one when none is selected, so successive
+invocations in one shell build on the same conversation:
 
 ```console
-cargo run -- --conversation cnv_019... "Show an example"
+cargo run -- "Explain ownership in Rust"
+cargo run -- "Show an example"
+```
+
+Start a fresh conversation with `--new`, or address a named conversation for a
+single turn without changing the shell's current selection with `--conversation`:
+
+```console
+cargo run -- :turn --new "Plan the interface"
+cargo run -- :turn --conversation cnv_019... "Continue that thread"
+```
+
+Make an existing conversation the shell's current selection with
+`:conversation resume`, then continue it with a plain turn:
+
+```console
+cargo run -- :conversation resume cnv_019...
+cargo run -- "Back to that thread"
 ```
 
 The default driver is `openai` and the default model is `gpt-5.6`. Select another
@@ -87,10 +107,12 @@ help.
 ## Conversation Log
 
 Dump a conversation log to standard output as JSON Lines, one stored record per
-line, including command records and extension events. Pass the conversation to
-inspect:
+line, including command records and extension events. Without an identifier,
+`:log` dumps the current conversation of the invoking shell; pass a
+conversation to inspect a specific one without changing the selection:
 
 ```console
+cargo run -- :log
 cargo run -- :log cnv_019...
 ```
 
@@ -154,8 +176,8 @@ Conversation events and assets are stored in the first available location:
 2. `$XDG_DATA_HOME/tog`
 3. `$HOME/.local/share/tog`
 
-Conversation logs live under `conversations/` and immutable assets under
-`assets/`.
+Conversation logs live under `conversations/`, immutable assets under
+`assets/`, and session selections under `sessions/`.
 
 The current semantic event schema is a clean break from the earlier agent-run-based prototype. Existing prototype conversations are not migrated.
 

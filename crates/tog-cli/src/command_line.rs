@@ -1,4 +1,5 @@
 mod prompt;
+mod session;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -10,8 +11,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use prompt::UserPrompt;
 use tog_context::environment::Environment;
 use tog_conversation::{
-    Asset, AssetStore, ConversationEvent, ConversationEventPayload, ConversationId, MimeType,
-    ModelId, TurnOutcome, UserContent,
+    Asset, AssetStore, ConversationEvent, ConversationEventPayload, ConversationId,
+    ConversationStore, MimeType, ModelId, TurnOutcome, UserContent,
 };
 use tog_driver_gemini_interactions::GeminiInteractionsModelDriver;
 use tog_driver_openai::OpenAiModelDriver;
@@ -19,7 +20,10 @@ use tog_driver_openrouter_completions::OpenRouterCompletionsModelDriver;
 use tog_driver_openrouter_responses::OpenRouterResponsesModelDriver;
 use tog_engine::{ConversationSession, ConversationSessionProgress, ConversationSessionResult};
 use tog_model_driver::ModelDriver;
-use tog_store_local::{ConversationEventRecord, FileAssetStore, FileConversationStore};
+use tog_session::{Session, SessionStore};
+use tog_store_local::{
+    ConversationEventRecord, FileAssetStore, FileConversationStore, FileSessionStore,
+};
 use tog_tool::Toolset;
 use tog_tool_shell::ShellToolset;
 
@@ -29,8 +33,8 @@ use tog_tool_shell::ShellToolset;
     version,
     about = "Command-line access to agentic services",
     disable_help_subcommand = true,
-    override_usage = "tog [:turn] [OPTIONS] <USER_PROMPT>...\n       tog :log [OPTIONS] [CONVERSATION_ID]\n       tog :asset add [OPTIONS] <SOURCE_PATH>\n       tog :asset list",
-    after_help = "When no command is specified, :turn is used. Select a driver with\ntog :turn --driver openai|openrouter-completions|openrouter-responses|gemini-interactions;\nsee tog :turn --help for all :turn options."
+    override_usage = "tog [:turn] [OPTIONS] <USER_PROMPT>...\n       tog :log [OPTIONS] [CONVERSATION_ID]\n       tog :conversation resume <CONVERSATION_ID>\n       tog :asset add [OPTIONS] <SOURCE_PATH>\n       tog :asset list",
+    after_help = "When no command is specified, :turn is used. A turn continues the\ncurrent conversation, or creates and selects one when none is selected.\nSelect a driver with tog :turn --driver openai|openrouter-completions|openrouter-responses|gemini-interactions;\nsee tog :turn --help for all :turn options."
 )]
 pub(crate) struct CommandLine {
     #[command(subcommand)]
@@ -52,12 +56,26 @@ impl CommandLine {
 
     pub(crate) async fn execute(self) -> ConversationSessionResult<CommandOutcome> {
         let environment = Environment::try_from_process()?;
+        let data_directory = environment.data_directory().to_path_buf();
         match self.command {
             Command::Turn(arguments) => {
                 let user_prompt: UserPrompt = arguments.user_prompt_words.join(" ").parse()?;
                 let verbosity = arguments.verbosity;
-                let event_store =
-                    FileConversationStore::new(environment.data_directory().to_path_buf())?;
+                let event_store = FileConversationStore::new(data_directory.clone())?;
+                let session_store = FileSessionStore::new(data_directory)?;
+                let session_key = session::resolve_session_key()?;
+                let current_selection = session_store
+                    .get(&session_key)?
+                    .and_then(|session| session.current_conversation_id);
+                let (address_conversation, persist_selection) = if arguments.new {
+                    (None, true)
+                } else if let Some(conversation_id) = arguments.conversation {
+                    (Some(conversation_id), false)
+                } else if let Some(conversation_id) = current_selection {
+                    (Some(conversation_id), false)
+                } else {
+                    (None, true)
+                };
                 let model = match arguments.model {
                     Some(model) => model,
                     None => match arguments.driver {
@@ -90,7 +108,7 @@ impl CommandLine {
                     }
                 };
                 let toolset: Box<dyn Toolset> = Box::new(ShellToolset::new_toolset()?);
-                let conversation_session = match arguments.conversation {
+                let conversation_session = match address_conversation {
                     Some(conversation_id) => ConversationSession::open(
                         conversation_id,
                         event_store,
@@ -101,6 +119,10 @@ impl CommandLine {
                 };
                 conversation_session
                     .add_user_request(vec![UserContent::Text(user_prompt.text().to_owned())])?;
+                if persist_selection {
+                    let session = Session::selecting(conversation_session.id());
+                    session_store.save(&session_key, &session)?;
+                }
                 eprintln!("#> conversation {}", conversation_session.id());
                 let outcome = conversation_session
                     .invoke(|progress| {
@@ -118,9 +140,23 @@ impl CommandLine {
                 Ok(CommandOutcome::Turn(outcome))
             }
             Command::Log(arguments) => {
-                let event_store =
-                    FileConversationStore::new(environment.data_directory().to_path_buf())?;
-                let conversation_id = arguments.conversation_id;
+                let event_store = FileConversationStore::new(data_directory.clone())?;
+                let conversation_id = match arguments.conversation_id {
+                    Some(conversation_id) => conversation_id,
+                    None => {
+                        let session_store = FileSessionStore::new(data_directory)?;
+                        let session_key = session::resolve_session_key()?;
+                        session_store
+                            .get(&session_key)?
+                            .and_then(|session| session.current_conversation_id)
+                            .ok_or_else(|| {
+                                io::Error::new(
+                                    io::ErrorKind::NotFound,
+                                    "no current conversation is selected; start a turn or pass a conversation identifier",
+                                )
+                            })?
+                    }
+                };
                 let events = event_store.read_log(conversation_id)?;
                 let standard_output = io::stdout();
                 let mut standard_output = standard_output.lock();
@@ -131,8 +167,19 @@ impl CommandLine {
                 }
                 Ok(CommandOutcome::ConversationLogged)
             }
+            Command::Conversation(arguments) => match arguments.command {
+                ConversationCommand::Resume(resume_arguments) => {
+                    let event_store = FileConversationStore::new(data_directory.clone())?;
+                    event_store.get(resume_arguments.conversation_id)?;
+                    let session_store = FileSessionStore::new(data_directory)?;
+                    let session_key = session::resolve_session_key()?;
+                    let session = Session::selecting(resume_arguments.conversation_id);
+                    session_store.save(&session_key, &session)?;
+                    Ok(CommandOutcome::ConversationResumed)
+                }
+            },
             Command::Asset(arguments) => {
-                let asset_store = FileAssetStore::new(environment.data_directory().to_path_buf())?;
+                let asset_store = FileAssetStore::new(data_directory.clone())?;
                 match arguments.command {
                     AssetCommand::Add(add_arguments) => {
                         let name = match add_arguments.name {
@@ -172,6 +219,7 @@ impl CommandLine {
 pub(crate) enum CommandOutcome {
     Turn(TurnOutcome),
     ConversationLogged,
+    ConversationResumed,
     AssetAdded,
     AssetsListed,
 }
@@ -263,10 +311,17 @@ enum Command {
 
     #[command(
         name = ":log",
-        about = "Dump a conversation log as JSON Lines or a readable summary",
-        override_usage = "tog :log [OPTIONS] <CONVERSATION_ID>"
+        about = "Dump the current conversation or a named conversation as JSON Lines or a readable summary",
+        override_usage = "tog :log [OPTIONS] [CONVERSATION_ID]"
     )]
     Log(LogArguments),
+
+    #[command(
+        name = ":conversation",
+        about = "Manage which conversation the current session continues",
+        override_usage = "tog :conversation resume <CONVERSATION_ID>"
+    )]
+    Conversation(ConversationArguments),
 
     #[command(
         name = ":asset",
@@ -314,9 +369,9 @@ struct AssetListArguments {}
 
 #[derive(Debug, Args)]
 struct LogArguments {
-    /// Conversation to dump.
+    /// Conversation to dump; defaults to the current session selection.
     #[arg(value_name = "CONVERSATION_ID")]
-    conversation_id: ConversationId,
+    conversation_id: Option<ConversationId>,
 
     /// Print a concise summary of each event instead of JSON Lines.
     #[arg(long)]
@@ -324,8 +379,34 @@ struct LogArguments {
 }
 
 #[derive(Debug, Args)]
+struct ConversationArguments {
+    #[command(subcommand)]
+    command: ConversationCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum ConversationCommand {
+    #[command(
+        about = "Make an existing conversation the current selection",
+        override_usage = "tog :conversation resume <CONVERSATION_ID>"
+    )]
+    Resume(ConversationResumeArguments),
+}
+
+#[derive(Debug, Args)]
+struct ConversationResumeArguments {
+    /// Conversation to select as the current conversation.
+    #[arg(value_name = "CONVERSATION_ID")]
+    conversation_id: ConversationId,
+}
+
+#[derive(Debug, Args)]
 struct TurnArguments {
-    /// Conversation to continue; starts a new conversation when omitted.
+    /// Start a new conversation and make it the current selection.
+    #[arg(long, conflicts_with = "conversation")]
+    new: bool,
+
+    /// Continue a named conversation for this turn without changing the current selection.
     #[arg(long)]
     conversation: Option<ConversationId>,
 

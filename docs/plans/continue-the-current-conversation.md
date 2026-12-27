@@ -4,6 +4,13 @@ Today, each `tog "…"` starts a conversation unless the caller supplies an ID.
 This plan proposes that each terminal remember its current conversation.
 Changing directories should change where tools run while preserving the discussion.
 
+> **Implementation state.** The lightweight session model implements steps 1-4
+> below without sessions having their own identity, adoption, sharing, or
+> discovery. Each session is a `tog_session::Session` keyed by an opaque
+> `SessionKey` that the CLI derives from the invoking shell's process identity.
+> `SessionId`, adoption, and binding history remain open. See the follow-up at
+> the end.
+
 ```sh
 tog "How does the CLI select a driver?"
 cd crates/tog-engine
@@ -87,3 +94,12 @@ continuity across interactions. This plan leaves the engine API unchanged.
 Sharing history raises a separate question about simultaneous turns.
 This plan covers independent selections and sequential turns. It leaves
 concurrent writes and additional key types for later work.
+
+## Follow-up: conversation discovery
+
+Conversations should eventually support titles, summaries, creation and last
+activity timestamps, listing, searching, and resumption. Consider how
+conversation metadata is derived, maintained, and queried without coupling the
+conversation domain to a particular storage implementation. Discovery is
+outside the lightweight session change, which only remembers the current
+selection.

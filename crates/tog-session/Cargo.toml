@@ -1,0 +1,16 @@
+[package]
+name = "tog-session"
+description = "Session state and the session persistence contract"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+tog-conversation = { path = "../tog-conversation" }
+
+[dev-dependencies]
+serde_json = "1.0"
+
+[lints]
+workspace = true

@@ -11,6 +11,7 @@ async fn main() -> ExitCode {
     match command_line.execute().await {
         Ok(CommandOutcome::Turn(TurnOutcome::Succeeded))
         | Ok(CommandOutcome::ConversationLogged)
+        | Ok(CommandOutcome::ConversationResumed)
         | Ok(CommandOutcome::AssetAdded)
         | Ok(CommandOutcome::AssetsListed) => ExitCode::SUCCESS,
         Ok(CommandOutcome::Turn(TurnOutcome::Failed { .. })) => ExitCode::FAILURE,
