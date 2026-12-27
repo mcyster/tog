@@ -12,8 +12,8 @@ use tog::conversation::{
     ConversationEventPersistence, ConversationHistory, ConversationId, ModelId, ModelOutcome,
     ModelRequest, ModelSource, ModelSpecificEvent, ProviderId, TurnStart, User, UserContent,
 };
-use tog::conversation::{ToolDefinition, ToolName};
 use tog::model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
+use tog::tool::{ToolDefinition, ToolName};
 
 pub(super) fn conversation_event(
     conversation_id: ConversationId,
@@ -68,13 +68,13 @@ pub(super) fn source() -> ModelSource {
 pub(super) fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        "Run a command.".to_owned(),
+        Some("Run a command.".to_owned()),
         schemars::json_schema!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": { "command": { "type": "string" } }
         }),
-        schemars::json_schema!({ "type": "object" }),
+        Some(schemars::json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }
@@ -339,7 +339,7 @@ async fn an_early_http_failure_produces_a_failed_terminal() {
             if matches!(
                 response.outcome(),
                 ModelOutcome::Failed { failure }
-                    if failure.category() == tog::conversation::FailureCategory::Authentication
+                    if failure.category() == tog::tool::FailureCategory::Authentication
             )
     ));
     assert!(model_events.next().await.is_none());

@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use super::{PROVIDER_PAYLOAD_VERSION, THOUGHT_EVENT_TYPE};
 use tog::conversation::{
     ConversationEvent, ConversationEventId, ConversationEventPayload, ModelSource,
-    ModelSpecificEvent, ToolDefinition, ToolRequest, UserContent,
+    ModelSpecificEvent, ToolRequest, UserContent,
 };
+use tog::tool::ToolDefinition;
 
 pub(super) fn interactions_input(
     events: &[ConversationEvent],
@@ -121,8 +122,8 @@ pub(super) fn provider_tool(definition: &ToolDefinition) -> Value {
     json!({
         "type": "function",
         "name": definition.name().as_str(),
-        "description": definition.description(),
-        "parameters": provider_schema(definition.parameters()),
+        "description": definition.description().unwrap_or_default(),
+        "parameters": provider_schema(definition.input_schema()),
     })
 }
 

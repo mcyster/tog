@@ -34,10 +34,25 @@ input, and they do not trigger tool execution or change control flow. Intermedia
 provider progress stays live while completed assistant outputs, tool requests,
 outcomes, usage, and failures remain durable.
 
-`Tools` declares the available definitions; executable implementations live
-outside the conversation. `Context` supplies named, typed values that consumers
-interpret when applicable. Neither a context value nor provider-specific display
-text automatically becomes model input.
+`Tools` records the `ToolsetDefinition` the caller offers: the toolset
+version and the complete set of definitions. Executable implementations live
+outside the conversation; the session is supplied with the corresponding
+`Toolset` and retains it across model invocations. `Context` supplies named,
+typed values that consumers interpret when applicable. Neither a context value
+nor provider-specific display text automatically becomes model input.
+
+`ToolDefinition` is the canonical exchange shape for a tool: its serialized
+JSON intentionally conforms to the MCP `Tool` schema (MCP specification
+2026-07-28, schema, `Tool`
+[modelcontextprotocol.io/specification/2026-07-28/schema#tool](https://modelcontextprotocol.io/specification/2026-07-28/schema#tool)),
+so a native Tog tool and an MCP tool represent each other without loss. Field
+names match MCP (`inputSchema`, `outputSchema`, `_meta`), optional and unknown
+attributes survive round trips, and Tog-specific extensions use namespaced
+`_meta` entries. Contract tests guard this compatibility with independently
+authored MCP JSON fixtures. Model drivers
+translate this shape into provider-specific representations. Toolset
+identity, toolset versions, executable implementations, and runtime
+authorization stay outside `ToolDefinition`.
 
 ## Calls and turns
 

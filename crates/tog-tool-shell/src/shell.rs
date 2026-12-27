@@ -11,21 +11,25 @@ use std::sync::Arc;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use tog_context::toolset::ToolRegistry;
+use tog::tool::Tool;
+use tog::toolset::{InvalidToolset, StaticToolset};
 
 const DEFAULT_WAIT_SECONDS: u64 = 30;
 const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
 const DEFAULT_INLINE_OUTPUT_BYTES: u64 = 64 * 1024;
 
-pub struct ShellTools;
+pub struct ShellToolset;
 
-impl ShellTools {
-    pub fn register(registry: &mut ToolRegistry) {
+impl ShellToolset {
+    pub fn new_toolset() -> Result<StaticToolset, InvalidToolset> {
         let service = Arc::new(service::ShellService::new());
-        registry.register(tools::ShellExecuteTool::new(Arc::clone(&service)));
-        registry.register(tools::ShellWaitTool::new(Arc::clone(&service)));
-        registry.register(tools::ShellCancelTool::new(Arc::clone(&service)));
-        registry.register(tools::StreamReadTool::new(Arc::clone(&service)));
+        let tools: Vec<Box<dyn Tool>> = vec![
+            Box::new(tools::ShellExecuteTool::new(Arc::clone(&service))),
+            Box::new(tools::ShellWaitTool::new(Arc::clone(&service))),
+            Box::new(tools::ShellCancelTool::new(Arc::clone(&service))),
+            Box::new(tools::StreamReadTool::new(Arc::clone(&service))),
+        ];
+        StaticToolset::try_new(tools)
     }
 }
 

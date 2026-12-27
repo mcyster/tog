@@ -1,6 +1,6 @@
 [package]
-name = "tog-tools"
-description = "Concrete tool implementations"
+name = "tog-tool-shell"
+description = "Shell tool implementations, their shared services, and execution state"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,7 +13,6 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tempfile = "3"
 tog = { path = "../tog" }
-tog-context = { path = "../tog-context" }
 tokio = { version = "1.47", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 uuid = { version = "1.18", features = ["v7"] }
 

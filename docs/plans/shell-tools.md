@@ -9,13 +9,13 @@ Mark accepted independent execution for phase 1, optional shell context selectio
 for phase 2, and memory-first output that spills to temporary disk storage.
 Phase 1 is implemented: it replaces the former `shell` tool with the
 `shell_execute`, `shell_wait`, `shell_cancel`, and `stream_read` tools in
-`crates/tog-tools/src/shell.rs`. The [tool documentation](../tools.md)
+`crates/tog-tool-shell/src/shell.rs`. The [tool documentation](../tools.md)
 describes the implemented contracts and lifecycle. Phase 1 contracts below
 reflect the implemented behavior, including decisions recorded during
 implementation. Phase 2 (shell contexts) and phase 3 (stdin) remain proposals
 for review.
 
-The former [shell implementation](../../crates/tog-tools/src/shell.rs) started
+The former [shell implementation](../../crates/tog-tool-shell/src/shell.rs) started
 `/bin/sh -c`, drained both output pipes, retained at most 64 KiB per stream, and
 returned when execution finished or timed out. The new tools replace that tool
 and its registration rather than offering a second competing shell tool.
@@ -265,7 +265,8 @@ the returned read reaches its end. The same rule applies to
 Failure handling is implemented as follows. Tool-call failures remain the
 existing `OperationFailure` problems: invalid arguments (including unknown or
 malformed execution and stream identifiers), launch failure as
-`execution_failed`, and unknown tool names handled by the registry. A failed
+`execution_failed`, and unknown tool names reported by the executing session.
+A failed
 command outcome is a successfully retrieved execution state: `exit_status` for
 a natural end, or an `error` of kind `timed_out`, `cancelled`, or
 `capture_failed`. Timeout and cancellation therefore appear in the state, not
@@ -284,7 +285,7 @@ for timeout or cancellation.
 - Retention, shutdown, and cleanup policies are documented and tested.
 
 The criteria are met by phase 1. The behavioral tests live in
-`crates/tog-tools/src/shell/`, and the policies are documented in the
+`crates/tog-tool-shell/src/shell/`, and the policies are documented in the
 [tool documentation](../tools.md).
 
 Keep process control, stream storage, and tool adapters focused. Reuse existing

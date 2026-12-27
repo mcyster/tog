@@ -13,15 +13,15 @@ use tog::conversation::{
     ConversationEvent, ConversationEventPayload, ConversationId, ModelId, TurnOutcome, UserContent,
 };
 use tog::model_driver::ModelDriver;
+use tog::toolset::Toolset;
 use tog_context::environment::Environment;
-use tog_context::toolset::ToolRegistry;
 use tog_driver_gemini_interactions::GeminiInteractionsModelDriver;
 use tog_driver_openai::OpenAiModelDriver;
 use tog_driver_openrouter_completions::OpenRouterCompletionsModelDriver;
 use tog_driver_openrouter_responses::OpenRouterResponsesModelDriver;
 use tog_engine::{ConversationSession, ConversationSessionProgress, ConversationSessionResult};
 use tog_store_local::{ConversationEventRecord, FileAssetStore, FileConversationStore};
-use tog_tools::ShellTools;
+use tog_tool_shell::ShellToolset;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -89,16 +89,15 @@ impl CommandLine {
                         Box::new(GeminiInteractionsModelDriver::from_environment(model)?)
                     }
                 };
-                let mut tool_registry = ToolRegistry::default();
-                ShellTools::register(&mut tool_registry);
+                let toolset: Box<dyn Toolset> = Box::new(ShellToolset::new_toolset()?);
                 let conversation_session = match arguments.conversation {
                     Some(conversation_id) => ConversationSession::open(
                         conversation_id,
                         event_store,
                         model_driver,
-                        tool_registry,
+                        toolset,
                     )?,
-                    None => ConversationSession::create(event_store, model_driver, tool_registry),
+                    None => ConversationSession::create(event_store, model_driver, toolset),
                 };
                 conversation_session
                     .add_user_request(vec![UserContent::Text(user_prompt.text().to_owned())])?;

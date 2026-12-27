@@ -494,20 +494,21 @@ fn turn_persists_events_and_prints_semantic_output() {
     assert_eq!(user["content"][0]["type"], "text");
     assert_eq!(user["content"][0]["value"], "say hi");
     let tools_event = &events[2];
-    assert_eq!(tools_event["tools"][0]["availability"], "immediate");
+    assert_eq!(tools_event["tools"][0]["name"], "shell_execute");
     assert_eq!(
-        tools_event["tools"][0]["definition"]["name"],
-        "shell_execute"
+        tools_event["tools"][0]["inputSchema"]["properties"]["commands"]["type"],
+        "string"
     );
-    assert!(
-        tools_event["tools"][0]["definition"]["parameters"]["properties"]["commands"].is_object()
-    );
-    assert!(tools_event["tools"][0]["definition"]["result"].is_object());
+    assert!(tools_event["tools"][0]["outputSchema"]["type"] == "object");
     let declared_names = tools_event["tools"]
         .as_array()
         .expect("the tools event should list tools")
         .iter()
-        .map(|tool| tool["definition"]["name"].as_str().unwrap_or_default())
+        .map(|definition| {
+            definition["name"]
+                .as_str()
+                .expect("the tools event must record a tool name")
+        })
         .collect::<Vec<_>>();
     assert_eq!(
         declared_names,
@@ -1274,7 +1275,11 @@ fn openrouter_responses_tool_round_replays_reasoning_and_outputs_into_the_next_r
     assert_eq!(
         continuation_input
             .iter()
-            .map(|item| item["type"].as_str().unwrap_or_default())
+            .map(|item| {
+                item["type"]
+                    .as_str()
+                    .expect("the provider input item must carry a type")
+            })
             .collect::<Vec<_>>(),
         [
             "message",
@@ -1307,7 +1312,11 @@ fn openrouter_responses_tool_round_replays_reasoning_and_outputs_into_the_next_r
     assert_eq!(
         restarted_input
             .iter()
-            .map(|item| item["type"].as_str().unwrap_or_default())
+            .map(|item| {
+                item["type"]
+                    .as_str()
+                    .expect("the provider input item must carry a type")
+            })
             .collect::<Vec<_>>(),
         [
             "message",

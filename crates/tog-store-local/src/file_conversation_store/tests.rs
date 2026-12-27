@@ -9,10 +9,12 @@ use super::{ConversationEventRecord, FileConversationStore, log};
 use tog::conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload, ConversationId,
     ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
-    ProviderId, Tool, ToolAvailability, ToolDefinition, ToolName, ToolOutcome, ToolRequest,
-    ToolResponse, Tools, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
+    ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User,
+    UserContent,
 };
 use tog::conversation_store::{ConversationStore, ConversationStoreError, InvalidAppend};
+use tog::tool::{ToolDefinition, ToolName};
+use tog::toolset::ToolsetDefinition;
 
 fn temporary_store() -> FileConversationStore {
     let directory = std::env::temp_dir().join(format!("tog-test-{}", uuid::Uuid::now_v7()));
@@ -63,9 +65,9 @@ fn user_record(
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        "Run a command.".to_owned(),
+        Some("Run a command.".to_owned()),
         json_schema!({ "type": "object" }),
-        json_schema!({ "type": "object" }),
+        Some(json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }
@@ -497,10 +499,10 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
     let tool_request_event = tool_request_event(model_request_id, r#"{ "command": "pwd" }"#);
     let tools = ConversationEvent::new(
         conversation_id,
-        ConversationEventPayload::Tools(Tools::new(vec![Tool::new(
-            tool_definition.clone(),
-            ToolAvailability::Immediate,
-        )])),
+        ConversationEventPayload::Tools(
+            ToolsetDefinition::try_new(vec![tool_definition.clone()])
+                .expect("the toolset definition should be valid"),
+        ),
     );
     let tool_request_event = ConversationEvent::new(conversation_id, tool_request_event);
     let tool_request_id = tool_request_event.id();
@@ -551,7 +553,7 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
     let view = tog::conversation::ConversationView::new(conversation.as_ref());
     let tools = view.tools().expect("the tools should be declared");
     assert_eq!(tools.tools().len(), 1);
-    assert_eq!(tools.tools()[0].definition().clone(), tool_definition);
+    assert_eq!(tools.tools()[0].clone(), tool_definition);
     let recorded_tool_request = conversation.events()[4].payload();
     assert!(matches!(
         recorded_tool_request,

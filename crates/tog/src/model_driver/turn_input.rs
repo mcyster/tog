@@ -1,7 +1,8 @@
 use crate::conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationView, ConversationViewError,
-    Tools, latest_tools,
+    latest_tools,
 };
+use crate::toolset::ToolsetDefinition;
 
 pub struct TurnInput<'conversation> {
     conversation: ConversationView<'conversation>,
@@ -26,7 +27,7 @@ impl<'conversation> TurnInput<'conversation> {
         self.conversation.events_through(self.input_through)
     }
 
-    pub fn tools(&self) -> Result<Option<&Tools>, ConversationViewError> {
+    pub fn tools(&self) -> Result<Option<&ToolsetDefinition>, ConversationViewError> {
         Ok(latest_tools(self.events()?))
     }
 

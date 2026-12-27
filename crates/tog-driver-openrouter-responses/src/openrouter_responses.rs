@@ -11,10 +11,9 @@ use reqwest::Client;
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
-use tog::conversation::{
-    FailureCategory, ModelId, ModelOutcome, ModelSource, OperationFailure, ProviderId,
-};
+use tog::conversation::{ModelId, ModelOutcome, ModelSource, ProviderId};
 use tog::model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
+use tog::tool::{FailureCategory, OperationFailure};
 
 const PROVIDER_PAYLOAD_VERSION: u32 = 1;
 const REASONING_ITEM_EVENT_TYPE: &str = "response_reasoning_item";
@@ -101,23 +100,20 @@ impl ModelDriver for OpenRouterResponsesModelDriver {
             "input".to_owned(),
             input::responses_input(events, &self.source),
         );
-        let immediate_tools = match input.tools() {
-            Ok(tools) => tools
-                .map(|tools| {
-                    tools
+        let provider_tools = match input.tools() {
+            Ok(toolset_definition) => toolset_definition
+                .map(|toolset_definition| {
+                    toolset_definition
                         .tools()
                         .iter()
-                        .filter(|tool| {
-                            tool.availability() == tog::conversation::ToolAvailability::Immediate
-                        })
-                        .map(|tool| input::provider_tool(tool.definition()))
+                        .map(input::provider_tool)
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default(),
             Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
         };
-        if !immediate_tools.is_empty() {
-            request_body.insert("tools".to_owned(), Value::Array(immediate_tools));
+        if !provider_tools.is_empty() {
+            request_body.insert("tools".to_owned(), Value::Array(provider_tools));
         }
         request_body.insert("reasoning".to_owned(), json!({ "summary": "auto" }));
         request_body.insert("stream".to_owned(), Value::Bool(true));

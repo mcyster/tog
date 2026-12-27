@@ -5,8 +5,7 @@ use futures_util::future::BoxFuture;
 use schemars::{Schema, schema_for};
 use serde_json::Value;
 
-use tog::conversation::{OperationFailure, ToolDefinition, ToolName};
-use tog_context::toolset::ExecutableTool;
+use tog::tool::{OperationFailure, Tool, ToolName};
 
 use super::execution::{execution_failed, invalid_arguments};
 use super::service::ShellService;
@@ -16,7 +15,7 @@ use super::{
 };
 
 pub(super) struct ShellExecuteTool {
-    definition: ToolDefinition,
+    definition: tog::tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -37,8 +36,8 @@ impl ShellExecuteTool {
     }
 }
 
-impl ExecutableTool for ShellExecuteTool {
-    fn definition(&self) -> &ToolDefinition {
+impl Tool for ShellExecuteTool {
+    fn definition(&self) -> &tog::tool::ToolDefinition {
         &self.definition
     }
 
@@ -63,7 +62,7 @@ impl ExecutableTool for ShellExecuteTool {
 }
 
 pub(super) struct ShellWaitTool {
-    definition: ToolDefinition,
+    definition: tog::tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -84,8 +83,8 @@ impl ShellWaitTool {
     }
 }
 
-impl ExecutableTool for ShellWaitTool {
-    fn definition(&self) -> &ToolDefinition {
+impl Tool for ShellWaitTool {
+    fn definition(&self) -> &tog::tool::ToolDefinition {
         &self.definition
     }
 
@@ -110,7 +109,7 @@ impl ExecutableTool for ShellWaitTool {
 }
 
 pub(super) struct ShellCancelTool {
-    definition: ToolDefinition,
+    definition: tog::tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -130,8 +129,8 @@ impl ShellCancelTool {
     }
 }
 
-impl ExecutableTool for ShellCancelTool {
-    fn definition(&self) -> &ToolDefinition {
+impl Tool for ShellCancelTool {
+    fn definition(&self) -> &tog::tool::ToolDefinition {
         &self.definition
     }
 
@@ -156,7 +155,7 @@ impl ExecutableTool for ShellCancelTool {
 }
 
 pub(super) struct StreamReadTool {
-    definition: ToolDefinition,
+    definition: tog::tool::ToolDefinition,
     service: Arc<ShellService>,
 }
 
@@ -176,8 +175,8 @@ impl StreamReadTool {
     }
 }
 
-impl ExecutableTool for StreamReadTool {
-    fn definition(&self) -> &ToolDefinition {
+impl Tool for StreamReadTool {
+    fn definition(&self) -> &tog::tool::ToolDefinition {
         &self.definition
     }
 
@@ -206,12 +205,12 @@ fn tool_definition(
     description: &str,
     parameters: Schema,
     result: Schema,
-) -> ToolDefinition {
-    ToolDefinition::try_new(
+) -> tog::tool::ToolDefinition {
+    tog::tool::ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        description.to_owned(),
+        Some(description.to_owned()),
         parameters,
-        result,
+        Some(result),
     )
     .expect("the tool definition should be valid")
 }

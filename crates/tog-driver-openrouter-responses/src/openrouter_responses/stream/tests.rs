@@ -8,9 +8,10 @@ use super::{
 };
 use crate::sse::ServerSentEvent;
 use tog::conversation::{
-    AssistantResponse, ConversationEventPersistence, FailureCategory, ModelContinuation,
-    ModelOutcome, ModelResponse, ToolRequest,
+    AssistantResponse, ConversationEventPersistence, ModelContinuation, ModelOutcome,
+    ModelResponse, ToolRequest,
 };
+use tog::tool::FailureCategory;
 
 fn response_byte_stream(chunks: Vec<Vec<u8>>) -> ResponseByteStream {
     futures_util::stream::iter(

@@ -13,20 +13,18 @@ use serde_json::{Value, json};
 use super::{ConversationSession, ConversationSessionProgress, MAXIMUM_CONTINUATION_ROUNDS};
 use tog::conversation::{
     AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    FailureCategory, ModelContinuation, ModelId, ModelOutcome, ModelResponse, ModelSource,
-    ModelSpecificEvent, OperationFailure, ProviderId, ToolOutcome, ToolRequest, TurnOutcome,
-    UserContent,
+    ModelContinuation, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent,
+    ProviderId, ToolOutcome, ToolRequest, TurnOutcome, UserContent,
 };
-use tog::conversation::{ToolAvailability, ToolDefinition, ToolName};
 use tog::conversation_store::ConversationStore;
 use tog::model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
     TurnInput,
 };
-use tog_context::toolset::ExecutableTool;
-use tog_context::toolset::ToolRegistry;
+use tog::tool::{FailureCategory, OperationFailure, Tool, ToolDefinition, ToolName};
+use tog::toolset::{StaticToolset, Toolset};
 use tog_store_local::FileConversationStore;
-use tog_tools::ShellTools;
+use tog_tool_shell::ShellToolset;
 
 fn source() -> ModelSource {
     ModelSource::new(
@@ -240,12 +238,12 @@ impl ModelDriver for ScriptedDriver {
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let available_tools = input
             .tools()
-            .unwrap_or_default()
-            .map(|tools| {
-                tools
+            .expect("the model input boundary should be valid")
+            .map(|toolset_definition| {
+                toolset_definition
                     .tools()
                     .iter()
-                    .map(|tool| tool.definition().name().as_str().to_owned())
+                    .map(|definition| definition.name().as_str().to_owned())
                     .collect()
             })
             .unwrap_or_default();
@@ -300,12 +298,15 @@ impl ModelDriver for SharedScriptedDriver {
     }
 }
 
-fn shell_registry() -> ToolRegistry {
-    let mut registry = ToolRegistry::default();
-    ShellTools::register(&mut registry);
-    registry
+fn shell_toolset() -> Box<dyn Toolset> {
+    Box::new(ShellToolset::new_toolset().expect("the shell toolset should be valid"))
 }
 
+fn empty_toolset() -> Box<dyn Toolset> {
+    Box::new(StaticToolset::try_new(Vec::new()).expect("an empty toolset should be valid"))
+}
+
+#[derive(Clone)]
 struct ObservingTool {
     definition: ToolDefinition,
     active: Arc<AtomicUsize>,
@@ -318,9 +319,9 @@ impl ObservingTool {
         Self {
             definition: ToolDefinition::try_new(
                 ToolName::try_new("observe".to_owned()).expect("the tool name should be valid"),
-                "Observe execution order and overlap.".to_owned(),
+                Some("Observe execution order and overlap.".to_owned()),
                 json_schema!({ "type": "object" }),
-                json_schema!({ "type": "object" }),
+                Some(json_schema!({ "type": "object" })),
             )
             .expect("the tool definition should be valid"),
             active: Arc::new(AtomicUsize::new(0)),
@@ -330,7 +331,7 @@ impl ObservingTool {
     }
 }
 
-impl ExecutableTool for ObservingTool {
+impl Tool for ObservingTool {
     fn definition(&self) -> &ToolDefinition {
         &self.definition
     }
@@ -352,6 +353,13 @@ impl ExecutableTool for ObservingTool {
         }
         .boxed()
     }
+}
+
+fn observing_toolset() -> Box<dyn Toolset> {
+    Box::new(
+        StaticToolset::try_new(vec![Box::new(ObservingTool::new())])
+            .expect("the observing toolset should be valid"),
+    )
 }
 
 fn loaded_events(
@@ -394,7 +402,7 @@ async fn a_successful_turn_records_turn_lifecycle() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -436,7 +444,7 @@ async fn a_successful_turn_records_turn_lifecycle() {
 }
 
 #[tokio::test]
-async fn the_session_exposes_registered_tools_as_immediate() {
+async fn the_session_records_the_toolset_definition() {
     let directory = temporary_directory();
     let driver = Arc::new(ScriptedDriver::new(vec![vec![
         assistant_response(),
@@ -445,7 +453,7 @@ async fn the_session_exposes_registered_tools_as_immediate() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        shell_registry(),
+        shell_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -465,20 +473,21 @@ async fn the_session_exposes_registered_tools_as_immediate() {
         })
         .expect("the tools declaration should be persisted");
     assert_eq!(tools_event.tools().len(), 4);
-    assert!(
-        tools_event
-            .tools()
-            .iter()
-            .all(|tool| tool.availability() == ToolAvailability::Immediate)
-    );
     assert_eq!(
         tools_event
             .tools()
             .iter()
-            .map(|tool| tool.definition().name().as_str())
+            .map(|definition| definition.name().as_str())
             .collect::<Vec<_>>(),
         ["shell_execute", "shell_wait", "shell_cancel", "stream_read"]
     );
+    assert!(
+        tools_event
+            .tools()
+            .iter()
+            .all(|definition| definition.input_schema().as_value()["type"] == "object")
+    );
+    assert!(tools_event.version().as_str().starts_with("toolset_"));
 }
 
 #[tokio::test]
@@ -488,7 +497,7 @@ async fn a_failed_terminal_outcome_fails_the_turn() {
         Box::new(ScriptedDriver::new(vec![vec![failed_response(
             FailureCategory::ProviderFailure,
         )]])),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     session
         .add_user_request(user_content("hello"))
@@ -509,7 +518,7 @@ async fn a_stream_that_ends_without_a_terminal_response_fails_the_turn_explicitl
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(ScriptedDriver::new(vec![vec![assistant_response()]])),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -549,7 +558,7 @@ async fn a_terminal_response_followed_by_more_output_is_a_contract_error() {
     let session = ConversationSession::create(
         FileConversationStore::new(temporary_directory()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     session
         .add_user_request(user_content("hello"))
@@ -575,7 +584,7 @@ async fn a_shell_request_executes_and_its_response_reaches_the_next_invocation()
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        shell_registry(),
+        shell_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -620,8 +629,8 @@ async fn multiple_requests_execute_sequentially_in_request_order() {
     let observing_tool = ObservingTool::new();
     let maximum_active = Arc::clone(&observing_tool.maximum_active);
     let executions = Arc::clone(&observing_tool.executions);
-    let mut registry = ToolRegistry::default();
-    registry.register(observing_tool);
+    let toolset = StaticToolset::try_new(vec![Box::new(observing_tool)])
+        .expect("the toolset should be valid");
     let driver = Arc::new(ScriptedDriver::new(vec![
         vec![
             tool_request("observe", json!({ "order": "first" })),
@@ -633,7 +642,7 @@ async fn multiple_requests_execute_sequentially_in_request_order() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        registry,
+        Box::new(toolset),
     );
     session
         .add_user_request(user_content("run both"))
@@ -667,8 +676,7 @@ async fn multiple_requests_execute_sequentially_in_request_order() {
 #[tokio::test]
 async fn assistant_text_with_tool_requests_does_not_complete_the_turn() {
     let directory = temporary_directory();
-    let mut registry = ToolRegistry::default();
-    registry.register(ObservingTool::new());
+    let toolset = observing_toolset();
     let driver = Arc::new(ScriptedDriver::new(vec![
         vec![
             assistant_response(),
@@ -680,7 +688,7 @@ async fn assistant_text_with_tool_requests_does_not_complete_the_turn() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        registry,
+        toolset,
     );
     let conversation_id = session.id();
     session
@@ -728,7 +736,7 @@ async fn a_tool_execution_problem_is_returned_to_the_model_without_failing_the_t
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -787,7 +795,7 @@ async fn a_continue_without_tool_requests_invokes_the_model_again() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -840,7 +848,7 @@ async fn a_failed_attempt_can_request_continuation_and_the_turn_still_succeeds()
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -895,8 +903,7 @@ async fn a_failed_attempt_can_request_continuation_and_the_turn_still_succeeds()
 #[tokio::test]
 async fn a_complete_response_answers_unexecuted_tool_requests_with_durable_failures() {
     let directory = temporary_directory();
-    let mut registry = ToolRegistry::default();
-    registry.register(ObservingTool::new());
+    let toolset = observing_toolset();
     let driver = Arc::new(ScriptedDriver::new(vec![vec![
         tool_request("observe", json!({ "order": "first" })),
         completed_response(),
@@ -904,7 +911,7 @@ async fn a_complete_response_answers_unexecuted_tool_requests_with_durable_failu
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        registry,
+        toolset,
     );
     let conversation_id = session.id();
     session
@@ -982,7 +989,7 @@ async fn reaching_the_continuation_limit_is_reported_explicitly() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(ScriptedDriver::new(script)),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -1015,7 +1022,7 @@ async fn reopening_a_conversation_continues_without_new_input() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&first_driver))),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -1037,7 +1044,7 @@ async fn reopening_a_conversation_continues_without_new_input() {
         conversation_id,
         FileConversationStore::new(directory.clone()).expect("the store should reopen"),
         Box::new(SharedScriptedDriver(Arc::clone(&second_driver))),
-        ToolRegistry::default(),
+        empty_toolset(),
     )
     .expect("the session should open");
     assert_eq!(reopened.id(), conversation_id);
@@ -1090,8 +1097,7 @@ async fn reopening_a_conversation_continues_without_new_input() {
 #[tokio::test]
 async fn the_second_invocation_depends_on_the_tool_requests_it_wait_for() {
     let directory = temporary_directory();
-    let mut registry = ToolRegistry::default();
-    registry.register(ObservingTool::new());
+    let toolset = observing_toolset();
     let driver = Arc::new(ScriptedDriver::new(vec![
         vec![
             tool_request("observe", json!({ "order": "first" })),
@@ -1102,7 +1108,7 @@ async fn the_second_invocation_depends_on_the_tool_requests_it_wait_for() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        registry,
+        toolset,
     );
     let conversation_id = session.id();
     session
@@ -1146,7 +1152,7 @@ async fn unpersisted_events_reach_live_subscribers_without_entering_history() {
     let session = ConversationSession::create(
         FileConversationStore::new(directory.clone()).expect("the store should be created"),
         Box::new(SharedScriptedDriver(Arc::clone(&driver))),
-        ToolRegistry::default(),
+        empty_toolset(),
     );
     let conversation_id = session.id();
     session
@@ -1231,5 +1237,255 @@ async fn unpersisted_events_reach_live_subscribers_without_entering_history() {
             ConversationEventPayload::AssistantResponse(_)
         )),
         "durable assistant output reaches subsequent model input"
+    );
+}
+
+#[tokio::test]
+async fn a_reopened_session_records_a_new_toolset_definition_when_the_toolset_changes() {
+    let directory = temporary_directory();
+    let first = Arc::new(ScriptedDriver::new(vec![vec![
+        assistant_response(),
+        completed_response(),
+    ]]));
+    let first_session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(SharedScriptedDriver(Arc::clone(&first))),
+        observing_toolset(),
+    );
+    let conversation_id = first_session.id();
+    first_session
+        .add_user_request(user_content("hello"))
+        .expect("the request should be recorded");
+    first_session
+        .invoke(|_| Ok(()))
+        .await
+        .expect("the first invocation should complete");
+
+    let second = Arc::new(ScriptedDriver::new(vec![vec![
+        assistant_response(),
+        completed_response(),
+    ]]));
+    let empty = empty_toolset();
+    let reopened = ConversationSession::open(
+        conversation_id,
+        FileConversationStore::new(directory.clone()).expect("the store should reopen"),
+        Box::new(SharedScriptedDriver(Arc::clone(&second))),
+        empty,
+    )
+    .expect("the session should open");
+    reopened
+        .invoke(|_| Ok(()))
+        .await
+        .expect("the reopened invocation should complete");
+
+    let events = loaded_events(&directory, conversation_id);
+    let toolset_definitions = events
+        .iter()
+        .filter_map(|event| match event.payload() {
+            ConversationEventPayload::Tools(toolset_definition) => Some(toolset_definition.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(toolset_definitions.len(), 2);
+    assert_eq!(toolset_definitions[0].tools().len(), 1);
+    assert!(toolset_definitions[1].tools().is_empty());
+    assert_ne!(
+        toolset_definitions[0].version(),
+        toolset_definitions[1].version()
+    );
+}
+
+#[tokio::test]
+async fn a_reopened_session_with_the_same_toolset_records_no_redundant_definition() {
+    let directory = temporary_directory();
+    let first = Arc::new(ScriptedDriver::new(vec![vec![
+        assistant_response(),
+        completed_response(),
+    ]]));
+    let first_session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(SharedScriptedDriver(Arc::clone(&first))),
+        shell_toolset(),
+    );
+    let conversation_id = first_session.id();
+    first_session
+        .add_user_request(user_content("hello"))
+        .expect("the request should be recorded");
+    first_session
+        .invoke(|_| Ok(()))
+        .await
+        .expect("the first invocation should complete");
+
+    let second = Arc::new(ScriptedDriver::new(vec![vec![
+        assistant_response(),
+        completed_response(),
+    ]]));
+    let reopened = ConversationSession::open(
+        conversation_id,
+        FileConversationStore::new(directory.clone()).expect("the store should reopen"),
+        Box::new(SharedScriptedDriver(Arc::clone(&second))),
+        shell_toolset(),
+    )
+    .expect("the session should open");
+    reopened
+        .invoke(|_| Ok(()))
+        .await
+        .expect("the reopened invocation should complete");
+
+    let events = loaded_events(&directory, conversation_id);
+    let tools_events = events
+        .iter()
+        .filter(|event| matches!(event.payload(), ConversationEventPayload::Tools(_)))
+        .count();
+    assert_eq!(
+        tools_events, 1,
+        "a session with the same toolset version records no redundant definition"
+    );
+}
+
+struct ShellFollowingDriver {
+    source: ModelSource,
+    rounds: Arc<AtomicUsize>,
+}
+
+impl ModelDriver for ShellFollowingDriver {
+    fn source(&self) -> &ModelSource {
+        &self.source
+    }
+
+    fn invoke<'invoke>(
+        &'invoke self,
+        input: TurnInput<'invoke>,
+    ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
+        let model_request_id = input.model_request_id();
+        let round = self.rounds.fetch_add(1, Ordering::SeqCst);
+        let events = match input.events() {
+            Ok(events) => events.to_vec(),
+            Err(error) => {
+                return Box::pin(futures_util::future::ready(Err(error.into())));
+            }
+        };
+        let outputs = match round {
+            0 => vec![
+                tool_request(
+                    "shell_execute",
+                    json!({
+                        "commands": "sleep 0.1; printf hello; sleep 30",
+                        "wait_time_seconds": 0
+                    }),
+                ),
+                continuing_response(),
+            ],
+            1 => {
+                let execution_id = events
+                    .iter()
+                    .filter_map(|event| match event.payload() {
+                        ConversationEventPayload::ToolResponse(response) => {
+                            match response.outcome() {
+                                ToolOutcome::Succeeded { value } => {
+                                    value["execution_id"].as_str().map(str::to_owned)
+                                }
+                                ToolOutcome::Failed { .. } => None,
+                            }
+                        }
+                        _ => None,
+                    })
+                    .next()
+                    .expect("the first invocation should execute the shell");
+                vec![
+                    tool_request(
+                        "shell_wait",
+                        json!({
+                            "execution_id": execution_id,
+                            "offset": 0,
+                            "wait_time_seconds": 2
+                        }),
+                    ),
+                    continuing_response(),
+                ]
+            }
+            _ => vec![assistant_response(), completed_response()],
+        };
+        let batches = bind_outputs(outputs, model_request_id, false);
+        async move { Ok(stream::iter(batches.into_iter().map(Ok)).boxed()) }.boxed()
+    }
+}
+
+#[tokio::test]
+async fn a_shell_execution_can_be_followed_across_invocations() {
+    let directory = temporary_directory();
+    let driver = ShellFollowingDriver {
+        source: source(),
+        rounds: Arc::new(AtomicUsize::new(0)),
+    };
+    let rounds = Arc::clone(&driver.rounds);
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(driver),
+        shell_toolset(),
+    );
+    let conversation_id = session.id();
+    session
+        .add_user_request(user_content("run and follow"))
+        .expect("the request should be recorded");
+    session
+        .invoke(|_| Ok(()))
+        .await
+        .expect("the tool turn should complete");
+
+    assert_eq!(
+        rounds.load(Ordering::SeqCst),
+        3,
+        "the session retains its toolset across model invocations"
+    );
+    let events = loaded_events(&directory, conversation_id);
+    let tools_events = events
+        .iter()
+        .filter(|event| matches!(event.payload(), ConversationEventPayload::Tools(_)))
+        .count();
+    assert_eq!(
+        tools_events, 1,
+        "a retained toolset records one definition across invocations"
+    );
+    let tool_responses = events
+        .iter()
+        .filter_map(|event| match event.payload() {
+            ConversationEventPayload::ToolResponse(response) => Some(response),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(tool_responses.len(), 2, "both shell calls record responses");
+    assert!(
+        matches!(
+            tool_responses[1].outcome(),
+            ToolOutcome::Succeeded { value }
+                if value["status"] == "running"
+                    && value["output"] == "hello"
+                    && value["next_offset"] == 5
+        ),
+        "unexpected shell_wait outcome: {:?}",
+        tool_responses[1].outcome()
+    );
+    let tool_request_ids = events
+        .iter()
+        .filter_map(|event| match event.payload() {
+            ConversationEventPayload::ToolRequest(request) => Some(request.tool_name().as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        tool_request_ids,
+        ["shell_execute", "shell_wait"],
+        "the recorded requests match the followed calls"
+    );
+    assert!(
+        events
+            .iter()
+            .filter_map(|event| match event.payload() {
+                ConversationEventPayload::ToolResponse(response) => Some(response.outcome()),
+                _ => None,
+            })
+            .all(|outcome| matches!(outcome, ToolOutcome::Succeeded { .. })),
+        "each followed call records a correlated success response"
     );
 }

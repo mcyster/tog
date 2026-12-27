@@ -6,15 +6,29 @@ concrete shell tools.
 
 ## Ownership
 
+The `tog` crate organizes tools into two sibling modules. `tog::tool` holds an
+individual tool and its portable description — `ToolName`, `ToolDefinition`
+(the MCP-conforming shape below), the executable `Tool` trait, and the
+`OperationFailure` type a tool returns — with no knowledge of toolsets or
+conversations. `tog::toolset` depends on `tool` and holds `Toolset`, its
+immutable and versioned collection, plus the portable `ToolsetDefinition`
+(version plus tool definitions) and `ToolsetVersion`. A developer implementing
+a tool needs only `tog::tool`; code assembling tools into a toolset depends on
+both.
+
 The conversation owns portable tool meaning:
 
-- `ConversationFact::ToolsAvailable { tools }` records the complete toolset the
-  caller is offering before a model invocation. The latest declaration in the
-  conversation is authoritative; each declaration replaces the previous
-  toolset, and an empty list removes all tools. Earlier declarations remain in
-  the ordered history.
-- `ToolDefinition` contains a name, a description, a `parameters` JSON Schema,
-  and a `result` JSON Schema.
+- `Tools` records the `ToolsetDefinition` the caller offers before a model
+  invocation: the toolset version and the complete set of definitions. The
+  latest declaration in the conversation is authoritative; each declaration
+  replaces the previous toolset, and an empty declaration removes all tools.
+  Earlier declarations remain in the ordered history. The version is opaque
+  conversation data kept for debugging; model drivers omit it from model
+  input.
+- `ToolDefinition` contains a name, a description, and MCP-conforming
+  `inputSchema` and `outputSchema` JSON Schemas, as described below.
+  Definitions are not versioned individually; versioning belongs to the
+  toolset.
 - `ToolRequest` contains a portable `ToolCallId`, the tool name, JSON
   arguments, the producing `ModelInvocationId`, and optional `ModelData`.
 - `ToolResponse` references the same `ToolCallId` and contains a `ToolOutcome`:
@@ -22,9 +36,33 @@ The conversation owns portable tool meaning:
 
 The available toolset varies by conversation, not by model driver. The driver
 only presents recorded definitions through its provider mechanism and
-translates completed provider tool calls into portable requests. The caller
-executes tools and persists responses. Executable implementations and closures
-are registered outside the conversation and are never persisted.
+translates completed provider tool calls into portable requests. The session
+executes tools against the `Toolset` it was supplied with and persists
+responses. Executable implementations, tool sets, and credentials remain
+outside the conversation and are never persisted.
+
+### MCP conformance
+
+The serialized `ToolDefinition` intentionally conforms to the MCP `Tool`
+schema (MCP specification 2026-07-28,
+[modelcontextprotocol.io/specification/2026-07-28/schema#tool](https://modelcontextprotocol.io/specification/2026-07-28/schema#tool)).
+A native Tog tool translates to an MCP tool and back without loss, so an MCP
+client or server can consume tog's recorded definitions directly.
+
+- Field names match MCP: `name` and `inputSchema` are required; `description`
+  and `outputSchema` are optional MCP attributes and are omitted when absent.
+- `inputSchema` must describe a JSON object at its root, matching MCP's
+  requirement that tool arguments are JSON objects. `outputSchema` may
+  describe any JSON value.
+- Optional MCP attributes such as `title`, and unknown attributes, survive
+  round trips unchanged.
+- Tog-specific extensions belong in namespaced `_meta` entries, using MCP's
+  extension mechanism with reverse-DNS prefixes such as `io.tog/`.
+- Future changes must preserve this compatibility.
+
+Model drivers translate `ToolDefinition` into provider-specific
+representations; the MCP shape is the canonical exchange form, not a
+provider protocol.
 
 `ToolDefinition` schemas are derived from Rust parameter and result types with
 [Schemars](https://docs.rs/schemars). Schemars generates JSON Schema; it does
@@ -43,10 +81,14 @@ mutating the recorded definition.
 
 `ConversationSession::invoke` owns the caller loop:
 
-1. Record `ToolsAvailable` from the registered toolset before every driver
-   invocation.
+1. Compare the supplied `Toolset`'s version with the latest `Tools` event, and
+   record a `ToolsetDefinition` when the version has changed. An empty toolset
+   records nothing initially, and a changed toolset records an empty
+   declaration when the last tool disappears. The toolset is retained across
+   model invocations; it is not rediscovered.
 2. Persist completed driver output as it arrives, including every `ToolRequest`.
-3. Execute requested tools sequentially after their requests are persisted.
+3. Execute requested tools sequentially after their requests are persisted,
+   resolving each request against the retained toolset.
 4. Persist each correlated `ToolResponse`, including execution problems, before
    continuation.
 5. Invoke the model again with the updated conversation.
@@ -67,12 +109,50 @@ driver event batch is committed atomically; tool execution and result appends
 remain sequential and outside that transaction, so re-executing shell commands
 after a crash is not crash-safe.
 
+## Toolsets
+
+A `Toolset` is the contract for a collection of available capabilities: it
+exposes the portable `ToolsetDefinition` (version plus tool definitions) and
+lookup by name. How the capabilities are stored, composed, and resolved is an
+implementation decision. `StaticToolset` is the concrete implementation,
+holding its tools and definition with storage and indexing kept private.
+Consumers that need a toolset depend on the `Toolset` contract; the execution
+engine, for example, holds a `Box<dyn Toolset>`. Concrete construction sites
+may depend on `StaticToolset`.
+
+`StaticToolset` is constructed from individual tools with
+`StaticToolset::try_new`, and from other `StaticToolset` values with
+`StaticToolset::try_combine`, making composition a natural part of
+construction. `ToolsetDefinition` owns the validity and version of a
+collection of tool definitions: it is constructed with `ToolsetDefinition::try_new` from portable definitions alone — no executable tools and no caller-supplied
+version — and it enforces unique tool names while deriving the version
+deterministically from the complete definitions. Deserialization applies the
+same invariants and rejects a recorded version that disagrees with the
+definitions. `ToolDefinition` owns the validity of an individual definition —
+construction and deserialization enforce its invariants — so the toolset
+trusts the definitions of its tools. Individual tools carry no version.
+
+The version hashes the complete definitions in a canonical format sorted by
+tool name; construction order and composition grouping have no effect. The
+executable `StaticToolset` delegates construction of its portable definition
+to `ToolsetDefinition::try_new`; it keeps its own executable tools and their
+lookup, consistent with its definition for the toolset's lifetime.
+
+The session is supplied with a Toolset at construction and retains it across
+model invocations. Before an invocation it compares the toolset version with
+the latest `Tools` event, and on a change records the `ToolsetDefinition`.
+A toolset can itself contain discovery tools that operate against another
+toolset; that is a natural consequence of composition and needs no special
+support in the `Tool` or `Toolset` contracts.
+
 ## Shell tools
 
 Phase 1 of the [shell-tools plan](plans/shell-tools.md) replaces the former
 `shell` tool with four tools: `shell_execute`, `shell_wait`, `shell_cancel`,
 and `stream_read`. They provide independent command execution, bounded inline
-output, and readable output streams.
+output, and readable output streams. `ShellToolset` constructs a toolset of
+them sharing one shell service, so a later call can wait on or cancel an
+execution started by an earlier call.
 
 Each execution starts a fresh `/bin/sh -c COMMAND` with tog's inherited
 environment and current working directory. Stdin is closed. Setup commands,
@@ -176,6 +256,10 @@ approval prompts, sandbox policies, allowlists, or automatic retries.
 ## Dependencies
 
 - `schemars` derives JSON Schema from Rust types, as described above.
+- `sha2` provides a stable content hash for deriving toolset versions. The
+  standard library has no hash with a stable output across processes and
+  releases, and the same definitions must derive the same version everywhere;
+  sha2 is the conventional pure-Rust choice from the RustCrypto project.
 - `nix` provides safe process-group signalling. The standard library has no
   safe process-group kill, and `tog` forbids unsafe code.
 - `tempfile` provides `SpooledTempFile` memory-to-disk rollover. The standard

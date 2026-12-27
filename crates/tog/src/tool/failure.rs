@@ -1,26 +1,9 @@
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FailureCategory {
-    InvalidArguments,
-    UnknownTool,
-    TimedOut,
-    ExecutionFailed,
-    Refusal,
-    ContextLimitExceeded,
-    Authentication,
-    RateLimited,
-    InvalidRequest,
-    InvalidProviderResponse,
-    ProviderFailure,
-    Transport,
-    StreamInterrupted,
-}
+use super::{FailureCategory, InvalidOperationFailure, OperationFailure};
 
 impl FailureCategory {
     pub fn retryable(self) -> bool {
@@ -41,14 +24,6 @@ impl FailureCategory {
             Self::Transport | Self::StreamInterrupted | Self::TimedOut
         )
     }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct OperationFailure {
-    category: FailureCategory,
-    message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    details: Option<Value>,
 }
 
 impl OperationFailure {
@@ -93,11 +68,6 @@ impl OperationFailure {
         }
         Ok(())
     }
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub enum InvalidOperationFailure {
-    EmptyMessage,
 }
 
 impl Display for InvalidOperationFailure {

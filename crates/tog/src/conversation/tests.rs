@@ -9,18 +9,19 @@ use super::{
 };
 use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    FailureCategory, ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse,
-    ModelSource, ModelSpecificEvent, OperationFailure, ProviderId, Tool, ToolAvailability,
-    ToolDefinition, ToolName, ToolOutcome, ToolRequest, ToolResponse, Tools, TurnEnd, TurnOutcome,
+    ModelContinuation, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
+    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome,
     TurnStart, User, UserContent,
 };
+use crate::tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName};
+use crate::toolset::ToolsetDefinition;
 
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        "Run something.".to_owned(),
+        Some("Run something.".to_owned()),
         json_schema!({ "type": "object" }),
-        json_schema!({ "type": "object" }),
+        Some(json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }
@@ -40,13 +41,12 @@ fn user_event(conversation_id: ConversationId, content: &str) -> ConversationEve
 }
 
 fn toolset_event(conversation_id: ConversationId, tools: Vec<ToolDefinition>) -> ConversationEvent {
-    let tools = Tools::new(
-        tools
-            .into_iter()
-            .map(|definition| Tool::new(definition, ToolAvailability::Immediate))
-            .collect(),
-    );
-    record(conversation_id, ConversationEventPayload::Tools(tools))
+    let toolset_definition =
+        ToolsetDefinition::try_new(tools).expect("the toolset definition should be valid");
+    record(
+        conversation_id,
+        ConversationEventPayload::Tools(toolset_definition),
+    )
 }
 
 fn source() -> ModelSource {
@@ -184,7 +184,7 @@ fn available_tools_uses_the_latest_declaration() {
     let view = ConversationView::new(&conversation);
     let tools = view.tools().expect("the tools should be declared");
     assert_eq!(tools.tools().len(), 1);
-    assert_eq!(tools.tools()[0].definition().name().as_str(), "second");
+    assert_eq!(tools.tools()[0].name().as_str(), "second");
 }
 
 #[test]
@@ -259,29 +259,25 @@ fn effective_context_takes_the_latest_value_per_name() {
 #[test]
 fn conversation_rejects_invalid_deserialized_tool_definitions() {
     let conversation_id = ConversationId::new();
-    let conversation_event: ConversationEvent = serde_json::from_value(json!({
+    let error = serde_json::from_value::<ConversationEvent>(json!({
         "conversation_id": conversation_id,
         "id": ConversationEventId::new(),
         "timestamp": "2026-08-22T18:42:31.482Z",
         "type": "tools",
+        "version": "toolset_test",
         "tools": [{
-            "definition": {
-                "name": "shell",
-                "description": "   ",
-                "parameters": { "type": "object" },
-                "result": { "type": "object" }
-            },
-            "availability": "immediate"
+            "name": "shell",
+            "description": "   ",
+            "inputSchema": { "type": "object" },
+            "outputSchema": { "type": "object" }
         }]
     }))
-    .expect("derived deserialization should construct the conversation event");
-
-    assert_eq!(
-        ConversationHistory::from_events(vec![conversation_event.clone()]),
-        Err(InvalidConversation::InvalidEvent {
-            event_id: conversation_event.id(),
-            reason: "tool description must not be empty".to_owned(),
-        })
+    .expect_err("an invalid tool definition should be rejected on deserialization");
+    assert!(
+        error
+            .to_string()
+            .contains("tool description must not be empty"),
+        "the rejection must identify the invalid tool, was: {error}"
     );
 }
 

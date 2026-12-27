@@ -4,12 +4,14 @@ use serde_json::json;
 
 use super::{
     AssistantResponse, Automation, Context, ConversationEventId, ConversationEventPersistence,
-    FailureCategory, InvalidModelResponse, InvalidModelSpecificEvent, InvalidUsage, InvalidUser,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
-    ModelSpecificEvent, OperationFailure, ProviderId, Tool, ToolAvailability, ToolOutcome,
-    ToolRequest, ToolResponse, Tools, TurnEnd, TurnOutcome, TurnStart, Usage, User, UserContent,
+    InvalidModelResponse, InvalidModelSpecificEvent, InvalidUsage, InvalidUser, ModelContinuation,
+    ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent,
+    ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, Usage,
+    User, UserContent,
 };
 use crate::conversation::{ConversationEvent, ConversationEventPayload, ConversationId};
+use crate::tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName};
+use crate::toolset::ToolsetDefinition;
 
 fn record(conversation_id: ConversationId, payload: ConversationEventPayload) -> ConversationEvent {
     ConversationEvent::new(conversation_id, payload)
@@ -43,13 +45,12 @@ fn source() -> ModelSource {
     )
 }
 
-fn tool_definition(name: &str) -> crate::conversation::ToolDefinition {
-    crate::conversation::ToolDefinition::try_new(
-        crate::conversation::ToolName::try_new(name.to_owned())
-            .expect("the tool name should be valid"),
-        "Run a command.".to_owned(),
+fn tool_definition(name: &str) -> ToolDefinition {
+    ToolDefinition::try_new(
+        ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
+        Some("Run a command.".to_owned()),
         schemars::json_schema!({ "type": "object" }),
-        schemars::json_schema!({ "type": "object" }),
+        Some(schemars::json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }
@@ -89,10 +90,8 @@ fn event_records_serialize_with_a_flat_type_discriminator() {
 fn every_event_kind_keeps_its_stable_discriminator() {
     let conversation_id = ConversationId::new();
     let id = ConversationEventId::new();
-    let tools = Tools::new(vec![Tool::new(
-        tool_definition("shell"),
-        ToolAvailability::Immediate,
-    )]);
+    let tools = ToolsetDefinition::try_new(vec![tool_definition("shell")])
+        .expect("the toolset definition should be valid");
     let events = [
         (
             ConversationEventPayload::TurnStart(TurnStart::new(None, id)),
@@ -135,8 +134,7 @@ fn every_event_kind_keeps_its_stable_discriminator() {
             ConversationEventPayload::ToolRequest(
                 ToolRequest::try_new(
                     id,
-                    crate::conversation::ToolName::from_str("shell")
-                        .expect("the tool name should be valid"),
+                    ToolName::from_str("shell").expect("the tool name should be valid"),
                     json!({ "command": "pwd" }),
                     None,
                 )
@@ -260,12 +258,11 @@ fn context_explicit_names_distinguish_repeated_types() {
 }
 
 #[test]
-fn a_tools_event_persists_full_definitions_with_availability() {
+fn a_tools_event_persists_full_definitions() {
     let conversation_id = ConversationId::new();
-    let tools = Tools::new(vec![
-        Tool::new(tool_definition("shell"), ToolAvailability::Immediate),
-        Tool::new(tool_definition("search"), ToolAvailability::Discoverable),
-    ]);
+    let tools =
+        ToolsetDefinition::try_new(vec![tool_definition("shell"), tool_definition("search")])
+            .expect("the toolset definition should be valid");
     let event = record(
         conversation_id,
         ConversationEventPayload::Tools(tools.clone()),
@@ -273,9 +270,9 @@ fn a_tools_event_persists_full_definitions_with_availability() {
 
     let value = serde_json::to_value(&event).expect("the tools event should serialize");
     assert_eq!(value["type"], "tools");
-    assert_eq!(value["tools"][0]["availability"], "immediate");
-    assert_eq!(value["tools"][1]["availability"], "discoverable");
-    assert_eq!(value["tools"][0]["definition"]["name"], "shell");
+    assert_eq!(value["version"], tools.version().as_str());
+    assert_eq!(value["tools"][0]["name"], "shell");
+    assert_eq!(value["tools"][0]["inputSchema"]["type"], "object");
     let restored: ConversationEvent =
         serde_json::from_value(value).expect("the tools event should deserialize");
     assert_eq!(restored, event);
@@ -489,10 +486,9 @@ fn an_operation_failure_round_trips_and_exposes_its_retry_guidance() {
 #[test]
 fn event_payloads_describe_themselves_concisely() {
     let id = ConversationEventId::new();
-    let tools = Tools::new(vec![Tool::new(
-        tool_definition("shell"),
-        ToolAvailability::Immediate,
-    )]);
+    let tools = ToolsetDefinition::try_new(vec![tool_definition("shell")])
+        .expect("the toolset definition should be valid");
+    let tools_description = format!("tools v{}: shell", tools.version());
     let cases = [
         (
             ConversationEventPayload::User(
@@ -522,8 +518,7 @@ fn event_payloads_describe_themselves_concisely() {
             ConversationEventPayload::ToolRequest(
                 ToolRequest::try_new(
                     id,
-                    crate::conversation::ToolName::from_str("shell")
-                        .expect("the tool name should be valid"),
+                    ToolName::from_str("shell").expect("the tool name should be valid"),
                     json!({ "command": "echo \"test 123\"" }),
                     None,
                 )
@@ -588,10 +583,7 @@ fn event_payloads_describe_themselves_concisely() {
             ),
             "context workspace (tog.workspace)".to_owned(),
         ),
-        (
-            ConversationEventPayload::Tools(tools),
-            "tools shell".to_owned(),
-        ),
+        (ConversationEventPayload::Tools(tools), tools_description),
     ];
 
     for (payload, expected) in cases {
@@ -777,7 +769,7 @@ fn multiline_text_payloads_describe_as_one_line() {
 fn a_tool_request_keeps_its_provider_call_identifier_as_opaque_data() {
     let request = ToolRequest::try_new(
         ConversationEventId::new(),
-        crate::conversation::ToolName::from_str("shell").expect("the tool name should be valid"),
+        ToolName::from_str("shell").expect("the tool name should be valid"),
         json!({ "command": "pwd" }),
         Some(
             ModelData::new(

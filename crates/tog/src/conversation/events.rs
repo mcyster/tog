@@ -2,12 +2,10 @@ mod automation;
 mod context;
 mod error;
 mod event;
-mod failure;
 mod model;
 #[cfg(test)]
 mod tests;
 mod tool_response;
-mod tools;
 mod turn_end;
 mod turn_start;
 mod user;
@@ -18,10 +16,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::conversation::ConversationId;
+use crate::toolset::ToolsetDefinition;
 
 pub use automation::{Automation, InvalidAutomation};
 pub use context::{Context, InvalidContext};
-pub use failure::{FailureCategory, InvalidOperationFailure, OperationFailure};
 pub use model::{
     AssistantResponse, InvalidAssistantResponse, InvalidModelData, InvalidModelId,
     InvalidModelRequest, InvalidModelResponse, InvalidModelSpecificEvent, InvalidProviderId,
@@ -30,9 +28,6 @@ pub use model::{
     ToolRequest, Usage,
 };
 pub use tool_response::{InvalidToolOutcome, ToolOutcome, ToolResponse};
-pub use tools::{
-    InvalidToolDefinition, InvalidTools, Tool, ToolAvailability, ToolDefinition, ToolName, Tools,
-};
 pub use turn_end::{InvalidTurnOutcome, TurnEnd, TurnOutcome};
 pub use turn_start::TurnStart;
 pub use user::{InvalidUser, User, UserContent};
@@ -75,7 +70,7 @@ pub enum ConversationEventPayload {
     ModelSpecificEvent(ModelSpecificEvent),
     Automation(Automation),
     Context(Context),
-    Tools(Tools),
+    Tools(ToolsetDefinition),
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -98,5 +93,4 @@ pub enum InvalidConversationEvent {
     ModelSpecificEvent(InvalidModelSpecificEvent),
     Automation(InvalidAutomation),
     Context(InvalidContext),
-    Tools(InvalidTools),
 }

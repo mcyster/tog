@@ -9,9 +9,10 @@ use super::super::tests::{
 use super::responses_input;
 use tog::conversation::{
     AssistantResponse, ConversationEventPayload, ConversationHistory, ConversationId, ModelData,
-    ModelId, ModelRequest, ModelSource, ProviderId, ToolName, ToolOutcome, ToolRequest,
-    ToolResponse, TurnStart,
+    ModelId, ModelRequest, ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse,
+    TurnStart,
 };
+use tog::tool::ToolName;
 
 #[test]
 fn responses_input_projects_canonical_events_in_order() {
@@ -310,7 +311,11 @@ fn provider_tools_translate_definitions_without_dropping_schema_metadata() {
         "the provider parameter schema must drop record schema metadata"
     );
     assert!(
-        definition.parameters().as_value().get("$schema").is_some(),
+        definition
+            .input_schema()
+            .as_value()
+            .get("$schema")
+            .is_some(),
         "the recorded definition must keep its schema metadata"
     );
 }
