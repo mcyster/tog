@@ -6,8 +6,9 @@ instructions through `ConversationView`, and have each model driver translate
 them into its provider's native instruction mechanism.
 
 Status: the conversation types, the effective-instructions projection, and
-model-driver translation are implemented by this PR. Instruction discovery and
-loading through `tog-context` and `TOG_INSTRUCTION_PATH`, and an
+model-driver translation are implemented. The instruction path — how
+`TOG_INSTRUCTION_PATH` selects the files tog looks in — is implemented in
+`tog-context` by this PR. Loading resolved files into the conversation, and an
 instruction-management toolset, remain subsequent PRs.
 
 ## Outcome
@@ -36,12 +37,12 @@ replayable without a separate mutable store.
 
 In scope: the `Instruction`, `InstructionSet`, and `InstructionUnset`
 conversation types; the ordered effective-instructions projection; driver
-translation into each provider's native mechanism; tests; architecture
-documentation.
+translation into each provider's native mechanism; the instruction path in
+`tog-context`; tests; architecture documentation.
 
-Out of scope (future PRs): filesystem discovery, `TOG_INSTRUCTION_PATH`,
-environment variables, instruction-management tools, session changes, and a
-generic context redesign.
+Out of scope (future PRs): loading resolved instruction files into the
+conversation, reconciling them with the effective set, instruction-management
+tools, session changes, and a generic context redesign.
 
 ## Design
 
@@ -73,3 +74,38 @@ its source so order and source survive translation.
 
 See the conversation model section in `docs/architecture/conversation.md` and
 the event declarations in `crates/tog-conversation/src/conversation/events/`.
+
+### Instruction path in `tog-context`
+
+The instruction path answers where tog looks for instruction files. It is a
+`tog_context::instruction_path::InstructionPath` value, exposed through
+`Environment::instruction_path()`. It is configuration, not filesystem state:
+it owns the search entries and the user id used to judge ownership, and
+`resolve` turns an ordered set of entries plus a working directory into the
+ordered list of instruction files present and owned.
+
+The path comes from `TOG_INSTRUCTION_PATH`, a colon-separated list of entries.
+Defaults when unset to `$HOME/.tog/AGENTS.md:@ancestors/AGENTS.md`; setting it
+to the empty string disables instruction loading entirely. Two entry forms
+exist:
+
+- a literal path, with `$HOME/` expanded to the home directory; relative
+  literals resolve against the working directory;
+- `@ancestors/<file>`, which expands from the outermost continuously owned
+  ancestor of the working directory through the working directory inclusive,
+  so each ancestor directory is checked for the named file.
+
+Resolution semantics: process entries in declaration order; require each
+existing file to be owned by the user; ignore missing files; remove duplicates
+preserving order. No Git or language-specific knowledge is used. A file found
+in an owned directory but not owned by the user is an error.
+
+Ownership is judged against the user id of the home directory: a file or
+directory is owned when its owner id matches. This uses `MetadataExt::uid()`
+on Unix, so no process-uid lookup is needed. The empty path (disabling) needs
+no home directory; non-empty entries require one, since they must identify
+the owning user.
+
+Loading the resolved files into the conversation, and reconciling that set
+against `ConversationView::instructions()` (distinguishing automatically
+loaded from explicitly loaded instructions), remain subsequent PRs.
