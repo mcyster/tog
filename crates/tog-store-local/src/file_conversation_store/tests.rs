@@ -577,7 +577,7 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
         .expect("the tool response and turn end should persist");
 
     let conversation = loaded(&store, conversation_id);
-    let view = tog_conversation::ConversationView::new(conversation.as_ref());
+    let view = tog_conversation::ConversationView::latest(conversation.as_ref());
     let tools = view.tools().expect("the tools should be declared");
     assert_eq!(tools.tools().len(), 1);
     assert_eq!(tools.tools()[0].clone(), tool_definition);
@@ -625,7 +625,7 @@ fn event_store_round_trips_instruction_lifecycle_and_effective_instructions() {
         4,
         "the full instruction history must survive persistence"
     );
-    let view = tog_conversation::ConversationView::new(conversation.as_ref());
+    let view = tog_conversation::ConversationView::latest(conversation.as_ref());
     let effective = view
         .instructions()
         .into_iter()

@@ -565,6 +565,7 @@ fn driver_request(conversation: &dyn Conversation) -> TurnInput<'_> {
         .map(|event| event.id())
         .expect("the conversation has events");
     TurnInput::new(conversation, model_request_id, boundary)
+        .expect("the input boundary should resolve")
 }
 
 fn read_request(connection: &TcpStream) {

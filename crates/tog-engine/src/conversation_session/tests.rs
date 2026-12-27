@@ -238,7 +238,6 @@ impl ModelDriver for ScriptedDriver {
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let available_tools = input
             .tools()
-            .expect("the model input boundary should be valid")
             .map(|toolset_definition| {
                 toolset_definition
                     .tools()
@@ -247,10 +246,7 @@ impl ModelDriver for ScriptedDriver {
                     .collect()
             })
             .unwrap_or_default();
-        let events = match input.events() {
-            Ok(events) => events,
-            Err(error) => return Box::pin(futures_util::future::ready(Err(error.into()))),
-        };
+        let events = input.events();
         let tool_responses = events
             .iter()
             .filter_map(|event| match event.payload() {
@@ -1361,12 +1357,7 @@ impl ModelDriver for ShellFollowingDriver {
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
         let round = self.rounds.fetch_add(1, Ordering::SeqCst);
-        let events = match input.events() {
-            Ok(events) => events.to_vec(),
-            Err(error) => {
-                return Box::pin(futures_util::future::ready(Err(error.into())));
-            }
-        };
+        let events = input.events().to_vec();
         let outputs = match round {
             0 => vec![
                 tool_request(

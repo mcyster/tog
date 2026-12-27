@@ -1,7 +1,8 @@
 use super::{EmptyModelDriverOutputBatch, ModelDriverOutputBatch, TurnInput};
 use tog_conversation::{
     ConversationEvent, ConversationEventId, ConversationEventPayload, ConversationHistory,
-    ConversationId, Instruction, InstructionId, InstructionUnset,
+    ConversationId, ConversationViewError, Instruction, InstructionId, InstructionUnset, User,
+    UserContent,
 };
 
 #[test]
@@ -47,12 +48,11 @@ fn turn_input_instructions_respect_the_input_boundary() {
     );
     let conversation = ConversationHistory::from_events(vec![first, second, unset])
         .expect("the conversation should be valid");
-    let turn_input = TurnInput::new(&conversation, ConversationEventId::new(), boundary);
+    let turn_input = TurnInput::new(&conversation, ConversationEventId::new(), boundary)
+        .expect("the view should resolve");
 
-    let instructions = turn_input
+    let identities = turn_input
         .instructions()
-        .expect("the boundary should resolve");
-    let identities = instructions
         .iter()
         .map(|instruction| instruction.id().as_str())
         .collect::<Vec<_>>();
@@ -61,4 +61,23 @@ fn turn_input_instructions_respect_the_input_boundary() {
         vec!["alpha"],
         "instructions must not include events beyond the input boundary"
     );
+}
+
+#[test]
+fn turn_input_rejects_an_unknown_input_boundary() {
+    let conversation_id = ConversationId::new();
+    let conversation = ConversationHistory::from_events(vec![ConversationEvent::new(
+        conversation_id,
+        ConversationEventPayload::User(
+            User::new(vec![UserContent::Text("Hello".to_owned())])
+                .expect("the user event should be valid"),
+        ),
+    )])
+    .expect("the conversation should be valid");
+    let unknown_boundary = ConversationEventId::new();
+
+    assert!(matches!(
+        TurnInput::new(&conversation, ConversationEventId::new(), unknown_boundary),
+        Err(ConversationViewError(found)) if found == unknown_boundary
+    ));
 }

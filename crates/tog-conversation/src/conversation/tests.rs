@@ -6,7 +6,6 @@ use serde_json::json;
 use super::history::InvalidConversation;
 use super::{
     Conversation, ConversationHistory, ConversationId, ConversationView, ConversationViewError,
-    effective_instructions,
 };
 use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
@@ -211,7 +210,7 @@ fn available_tools_uses_the_latest_declaration() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let tools = view.tools().expect("the tools should be declared");
     assert_eq!(tools.tools().len(), 1);
     assert_eq!(tools.tools()[0].name().as_str(), "second");
@@ -227,7 +226,7 @@ fn an_empty_toolset_declaration_removes_all_tools() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let tools = view
         .tools()
         .expect("the empty tools declaration should exist");
@@ -241,21 +240,20 @@ fn a_conversation_without_a_toolset_declaration_has_no_tools() {
     let conversation = ConversationHistory::from_events(vec![user_event(conversation_id, "hello")])
         .expect("the conversation should be valid");
 
-    assert!(ConversationView::new(&conversation).tools().is_none());
+    assert!(ConversationView::latest(&conversation).tools().is_none());
 }
 
 #[test]
-fn events_through_returns_a_typed_error_for_an_unknown_boundary() {
+fn a_view_through_an_unknown_boundary_is_rejected() {
     let conversation_id = ConversationId::new();
     let conversation = ConversationHistory::from_events(vec![user_event(conversation_id, "hello")])
         .expect("the conversation should be valid");
-    let view = ConversationView::new(&conversation);
 
     let boundary = ConversationEventId::new();
-    assert_eq!(
-        view.events_through(boundary),
-        Err(ConversationViewError(boundary))
-    );
+    assert!(matches!(
+        ConversationView::through(&conversation, boundary),
+        Err(ConversationViewError(found)) if found == boundary
+    ));
 }
 
 #[test]
@@ -268,7 +266,7 @@ fn effective_instructions_preserve_their_first_set_order() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let identities = view
         .instructions()
         .iter()
@@ -287,7 +285,7 @@ fn setting_an_existing_instruction_replaces_it_in_place() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let effective = view
         .instructions()
         .into_iter()
@@ -319,7 +317,7 @@ fn unsetting_an_instruction_removes_it_from_the_effective_collection() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let identities = view
         .instructions()
         .iter()
@@ -337,7 +335,7 @@ fn unsetting_an_absent_instruction_is_a_no_op() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let identities = view
         .instructions()
         .iter()
@@ -357,7 +355,7 @@ fn re_setting_an_unset_instruction_reappends_it_at_the_end() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let identities = view
         .instructions()
         .iter()
@@ -367,7 +365,7 @@ fn re_setting_an_unset_instruction_reappends_it_at_the_end() {
 }
 
 #[test]
-fn effective_instructions_respect_the_event_boundary() {
+fn instructions_respect_the_view_boundary() {
     let conversation_id = ConversationId::new();
     let first_set = instruction_set_event(conversation_id, "alpha", "cli", "First.");
     let boundary = first_set.id();
@@ -377,11 +375,10 @@ fn effective_instructions_respect_the_event_boundary() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
-    let bounded = view
-        .events_through(boundary)
+    let bounded = ConversationView::through(&conversation, boundary)
         .expect("the boundary event should exist");
-    let identities = effective_instructions(bounded)
+    let identities = bounded
+        .instructions()
         .iter()
         .map(|instruction| instruction.id().as_str())
         .collect::<Vec<_>>();
@@ -414,7 +411,7 @@ fn effective_context_takes_the_latest_value_per_name() {
     ])
     .expect("the conversation should be valid");
 
-    let view = ConversationView::new(&conversation);
+    let view = ConversationView::latest(&conversation);
     let effective = view.effective_contexts();
     assert_eq!(effective.len(), 1);
     assert_eq!(effective["workspace"].value(), &json!({ "path": "/two" }));

@@ -7,9 +7,9 @@ use futures_util::StreamExt;
 
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ConversationEventPersistence, ConversationId, ConversationStore, ModelContinuation,
-    ModelOutcome, ModelRequest, ModelResponse, ToolOutcome, ToolRequest, ToolResponse, TurnEnd,
-    TurnOutcome, TurnStart, User, UserContent, latest_tools,
+    ConversationEventPersistence, ConversationId, ConversationStore, ConversationView,
+    ModelContinuation, ModelOutcome, ModelRequest, ModelResponse, ToolOutcome, ToolRequest,
+    ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, TurnInput};
 use tog_tool::{FailureCategory, OperationFailure, Toolset};
@@ -98,7 +98,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         loop {
             let toolset_definition = self.toolset.definition();
             let conversation = self.load()?;
-            let should_emit_tools = match latest_tools(conversation.events()) {
+            let should_emit_tools = match ConversationView::latest(conversation.as_ref()).tools() {
                 None => !toolset_definition.tools().is_empty(),
                 Some(effective) => effective.version() != toolset_definition.version(),
             };
@@ -123,7 +123,8 @@ impl<Store: ConversationStore> ConversationSession<Store> {
             ));
             let model_request_id = request_event.id();
             self.append(vec![request_event])?;
-            let turn_input = TurnInput::new(conversation.as_ref(), model_request_id, input_through);
+            let turn_input = TurnInput::new(conversation.as_ref(), model_request_id, input_through)
+                .map_err(Box::new)?;
             report_progress(ConversationSessionProgress::InvocationStarted {
                 model: source.model().as_str().to_owned(),
             })?;

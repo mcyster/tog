@@ -121,33 +121,25 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = match input.events() {
-            Ok(events) => events,
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let events = input.events();
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
-        let instructions = match input.instructions() {
-            Ok(instructions) => instructions,
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let instructions = input.instructions();
         let messages = chat_messages(events, &instructions);
         request_body.insert("messages".to_owned(), messages);
-        let provider_tools = match input.tools() {
-            Ok(toolset_definition) => toolset_definition
-                .map(|toolset_definition| {
-                    toolset_definition
-                        .tools()
-                        .iter()
-                        .map(provider_tool)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let provider_tools = input
+            .tools()
+            .map(|toolset_definition| {
+                toolset_definition
+                    .tools()
+                    .iter()
+                    .map(provider_tool)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         if !provider_tools.is_empty() {
             request_body.insert("tools".to_owned(), Value::Array(provider_tools));
         }

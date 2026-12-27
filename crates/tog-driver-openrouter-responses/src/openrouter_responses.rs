@@ -105,10 +105,7 @@ impl ModelDriver for OpenRouterResponsesModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = match input.events() {
-            Ok(events) => events,
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let events = input.events();
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
@@ -118,28 +115,22 @@ impl ModelDriver for OpenRouterResponsesModelDriver {
             "input".to_owned(),
             input::responses_input(events, &self.source),
         );
-        let instructions = match input.instructions() {
-            Ok(instructions) => instructions,
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
-        if let Some(rendered_instructions) = render_instructions(&instructions) {
+        if let Some(rendered_instructions) = render_instructions(&input.instructions()) {
             request_body.insert(
                 "instructions".to_owned(),
                 Value::String(rendered_instructions),
             );
         }
-        let provider_tools = match input.tools() {
-            Ok(toolset_definition) => toolset_definition
-                .map(|toolset_definition| {
-                    toolset_definition
-                        .tools()
-                        .iter()
-                        .map(input::provider_tool)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-            Err(error) => return futures_util::future::ready(Err(error.into())).boxed(),
-        };
+        let provider_tools = input
+            .tools()
+            .map(|toolset_definition| {
+                toolset_definition
+                    .tools()
+                    .iter()
+                    .map(input::provider_tool)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         if !provider_tools.is_empty() {
             request_body.insert("tools".to_owned(), Value::Array(provider_tools));
         }

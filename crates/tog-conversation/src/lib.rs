@@ -17,6 +17,6 @@ pub use conversation::{
     InvalidToolOutcome, InvalidToolRequest, InvalidTurnOutcome, InvalidUsage, InvalidUser,
     ModelContinuation, ModelData, ModelEvent, ModelId, ModelOutcome, ModelRequest, ModelResponse,
     ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd,
-    TurnOutcome, TurnStart, Usage, User, UserContent, effective_instructions, latest_tools,
+    TurnOutcome, TurnStart, Usage, User, UserContent,
 };
 pub use conversation_store::{ConversationStore, ConversationStoreError, InvalidAppend};

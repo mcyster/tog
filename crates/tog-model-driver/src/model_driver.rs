@@ -10,7 +10,7 @@ pub use turn_input::TurnInput;
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
 
-use tog_conversation::{ConversationEventId, ConversationViewError, ModelSource};
+use tog_conversation::{ConversationEventId, ModelSource};
 
 pub type ModelOutputStream = BoxStream<'static, Result<ModelDriverOutputBatch, ModelDriverError>>;
 
@@ -35,13 +35,6 @@ pub enum ModelDriverError {
     OutputAfterTerminalResponse {
         model_request_id: ConversationEventId,
     },
-    InvalidConversationBoundary(ConversationViewError),
-}
-
-impl From<ConversationViewError> for ModelDriverError {
-    fn from(error: ConversationViewError) -> Self {
-        Self::InvalidConversationBoundary(error)
-    }
 }
 
 #[derive(Debug, Eq, PartialEq)]

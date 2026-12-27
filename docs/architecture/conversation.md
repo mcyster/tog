@@ -25,6 +25,14 @@ the driver an immutable input view bounded by the recorded `input_through` event
 The driver cannot create the authoritative request, accept user input, or close
 the turn.
 
+`ConversationView` represents a conversation at one point in its history. It
+owns a bounded event history: the whole conversation (`latest`) or the events
+through an inclusive boundary event (`through`, validated at construction).
+Every view method (`events`, `tools`, `instructions`) interprets that same
+bounded history, so the conversation domain owns how history is read and the
+model driver consumes the result rather than re-deriving it. `TurnInput` wraps a
+view already bounded to the request's `input_through` and delegates to it.
+
 `ModelSpecificEvent` declares whether it is durable or unpersisted; durable is
 the default, and every other payload is durable. `ConversationEvent::persistence()`
 exposes the policy. The session gives both kinds an identity and timestamp and

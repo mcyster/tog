@@ -9,45 +9,57 @@ use crate::conversation::events::{
 };
 use tog_tool::ToolsetDefinition;
 
-pub struct ConversationView<'conversation> {
-    conversation: &'conversation dyn Conversation,
+/// A conversation viewed at one point in its history.
+///
+/// A view owns a bounded event history: either the whole conversation or the
+/// events through an inclusive boundary event. Every view method interprets
+/// that same history, so the conversation domain owns how its history is read.
+pub struct ConversationView<'a> {
+    events: &'a [ConversationEvent],
 }
 
-impl<'conversation> ConversationView<'conversation> {
-    pub fn new(conversation: &'conversation dyn Conversation) -> Self {
-        Self { conversation }
+impl<'a> ConversationView<'a> {
+    /// A view of the whole conversation history.
+    pub fn latest(conversation: &'a dyn Conversation) -> Self {
+        Self {
+            events: conversation.events(),
+        }
+    }
+
+    /// A view through an inclusive boundary event.
+    ///
+    /// The boundary must reference a committed event in the conversation;
+    /// otherwise the view cannot be constructed.
+    pub fn through(
+        conversation: &'a dyn Conversation,
+        boundary: ConversationEventId,
+    ) -> Result<Self, ConversationViewError> {
+        let events = conversation.events();
+        let boundary_index = events
+            .iter()
+            .position(|event| event.id() == boundary)
+            .ok_or(ConversationViewError(boundary))?;
+        Ok(Self {
+            events: &events[..=boundary_index],
+        })
     }
 
     pub fn events(&self) -> &[ConversationEvent] {
-        self.conversation.events()
-    }
-
-    pub fn events_through(
-        &self,
-        boundary: ConversationEventId,
-    ) -> Result<&[ConversationEvent], ConversationViewError> {
-        let events = self.events();
-        events
-            .iter()
-            .position(|event| event.id() == boundary)
-            .map(|index| &events[..=index])
-            .ok_or(ConversationViewError(boundary))
+        self.events
     }
 
     pub fn tools(&self) -> Option<&ToolsetDefinition> {
-        latest_tools(self.events())
+        latest_tools(self.events)
     }
 
-    pub fn instructions(&'conversation self) -> Vec<&'conversation Instruction> {
-        effective_instructions(self.events())
+    pub fn instructions(&self) -> Vec<&Instruction> {
+        effective_instructions(self.events)
     }
 
     #[allow(dead_code)]
-    pub(crate) fn effective_contexts(
-        &'conversation self,
-    ) -> HashMap<&'conversation str, &'conversation Context> {
+    pub(crate) fn effective_contexts(&self) -> HashMap<&str, &Context> {
         let mut effective = HashMap::new();
-        for event in self.events() {
+        for event in self.events {
             if let ConversationEventPayload::Context(context) = event.payload() {
                 effective.insert(context.name(), context);
             }
@@ -56,14 +68,14 @@ impl<'conversation> ConversationView<'conversation> {
     }
 }
 
-pub fn latest_tools(events: &[ConversationEvent]) -> Option<&ToolsetDefinition> {
+fn latest_tools(events: &[ConversationEvent]) -> Option<&ToolsetDefinition> {
     events.iter().rev().find_map(|event| match event.payload() {
         ConversationEventPayload::Tools(toolset_definition) => Some(toolset_definition),
         _ => None,
     })
 }
 
-pub fn effective_instructions(events: &[ConversationEvent]) -> Vec<&Instruction> {
+fn effective_instructions(events: &[ConversationEvent]) -> Vec<&Instruction> {
     let mut effective: Vec<&Instruction> = Vec::new();
     for event in events {
         match event.payload() {
