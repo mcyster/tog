@@ -154,11 +154,16 @@ them sharing one shell service, so a later call can wait on or cancel an
 execution started by an earlier call.
 
 Each execution starts a fresh `/bin/sh -c COMMAND` with tog's inherited
-environment and current working directory. Stdin is closed. Setup commands,
-`cd`, and exported variables affect only that execution; a command can change
-its own directory with `cd ... && ...`. A working-directory override belongs to
-the future shell context, not to an execution. Supplied `shell_context_id`
-values are rejected; shell contexts are planned, not implemented.
+environment and current working directory. The execution runs as the leader of
+its own session and process group, with no inherited controlling terminal, so a
+command cannot reach the user's terminal through `/dev/tty`. All interaction
+happens through the captured stdout and stderr channels; stdin stays closed.
+Setup commands, `cd`, and exported variables affect only that execution; a
+command can change its own directory with `cd ... && ...`. A working-directory
+override belongs to the future shell context, not to an execution. Supplied
+`shell_context_id` values are rejected; shell contexts are planned, not
+implemented. A future interactive execution may associate a terminal with an
+execution explicitly; phase 1 always isolates it.
 
 ### Execution state
 
@@ -259,8 +264,13 @@ approval prompts, sandbox policies, allowlists, or automatic retries.
   standard library has no hash with a stable output across processes and
   releases, and the same definitions must derive the same version everywhere;
   sha2 is the conventional pure-Rust choice from the RustCrypto project.
-- `nix` provides safe process-group signalling. The standard library has no
-  safe process-group kill, and `tog` forbids unsafe code.
+- `process-wrap` starts each execution as the leader of a new session and
+  process group, and terminates the whole group on cancellation or timeout.
+  Session creation needs a `setsid` hook in the child at spawn time; the
+  standard library has no safe hook for it, and `tog` forbids unsafe code.
+  `process-wrap` encapsulates that call in a safe wrapper. Cancellation and
+  timeout then signal the entire process group, matching the previous manual
+  group kill.
 - `tempfile` provides `SpooledTempFile` memory-to-disk rollover. The standard
   library has no spooling type, and the crate handles private temporary-file
   creation and removal.
@@ -268,3 +278,7 @@ approval prompts, sandbox policies, allowlists, or automatic retries.
   asynchronous child execution, stream capture, and output waiting.
 - `uuid` provides collision-resistant version-7 identifiers for executions and
   streams, following the conversation's identifier conventions.
+
+`nix` is a development dependency only. It sets up a pseudoterminal in the
+terminal-isolation regression test to prove that a spawned command cannot reach
+a real controlling terminal.
