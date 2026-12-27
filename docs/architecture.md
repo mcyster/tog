@@ -12,7 +12,8 @@ boundaries and future changes.
 
 | Concept | Responsibility |
 | --- | --- |
-| Conversation | Immutable, ordered events and their meaning; shared references, context, and tool definitions |
+| Conversation | Immutable, ordered events and their meaning; shared references, context, and recorded toolset definitions |
+| Tools | A tool describes and executes one capability. A toolset groups tools with unique names and derives its version from their definitions. |
 | Model driver | Translate bounded conversation input and provider output; preserve portable meaning alongside provider-specific state |
 | Execution | Commit requests, invoke models, execute tools, and record call and turn outcomes |
 | Storage | Persist events and immutable assets behind contracts; keep filesystem mechanics outside event meaning |
@@ -30,29 +31,37 @@ external work. Model-visible semantic state belongs in events or immutable
 references; credentials and execution machinery remain outside that history.
 Portable conversation meaning must not depend on another provider's protocol.
 
-## Where the implementation stands
+## Workspace organization
 
-Tog is a Cargo workspace of focused crates under `crates/`. The `tog` crate holds
-the portable conversation and event model, the model-driver interface, asset
-definitions, the storage contracts, and the `tool` and `toolset` modules: an
-individual tool with its MCP-conforming definition, and the immutable versioned
-toolset. `tog-context` supplies the environment; `tog-engine` executes
-conversations; `tog-tool-shell` and `tog-store-local` hold concrete tool and
-filesystem-store implementations; and `tog-cli` composes the `tog` executable.
-Each model-driver provider lives in its own crate: `tog-driver-openai` for the
-OpenAI Responses API, `tog-driver-openrouter-completions` for OpenRouter's
-OpenAI-compatible chat completions API, `tog-driver-openrouter-responses` for
-OpenRouter's Responses API, and `tog-driver-gemini-interactions` for Google's
-Gemini Interactions API.
+Start with the contract in [`tog`](../crates/tog/src/lib.rs) to understand
+what an implementation must provide. Start with the application to see which
+implementations run together.
 
-Within the workspace, `Conversation` defines the event model, `ConversationStore`
-its retrieval-and-append contract, `ModelDriver` the provider boundary, and each
-driver crate its concrete integration. Concrete tools implement the `Tool`
-trait and toolsets are constructed by implementations such as `ShellToolset`.
-`ConversationSession` coordinates a bounded loop with sequential tool execution
-against the `Toolset` it is supplied with and retains. The CLI selects a driver,
-local storage, and constructs the shell toolset for the session. Assets are
-immutable files managed through `AssetStore`.
+| Role | Crate | Responsibility |
+| --- | --- | --- |
+| Foundation | `tog` | Defines conversations, events, assets, tools and toolsets. Owns the model driver and storage contracts. |
+| Runtime | `tog-context` | Resolves the environment available to the application. |
+| Runtime | `tog-engine` | Runs conversations, invokes models, dispatches tool calls and records outcomes. |
+| Application | `tog-cli` | Handles command-line interaction and selects the driver, stores and tools. |
+
+### Implementation crates
+
+Each integration keeps its dependencies and implementation details in its own
+crate. A tool family can share services and state within that crate.
+
+| Crate family | Contract in `tog` | Example |
+| --- | --- | --- |
+| `tog-driver-*` | `model_driver::ModelDriver` | `tog-driver-openai` |
+| `tog-tool-*` | `tool::Tool` | `tog-tool-shell` |
+| `tog-store-*` | `conversation_store::ConversationStore` and `asset_store::AssetStore` | `tog-store-local` |
+
+### How the CLI runs a conversation
+
+The CLI selects a driver and local storage. It builds a shell toolset and
+passes it to the engine. `ConversationSession` retains the executable `Toolset`
+across model invocations. The conversation records its portable
+`ToolsetDefinition` so the driver can present the tools to the model.
+The engine executes requested tools sequentially against the retained toolset.
 
 The context/session model must not be inferred from the existing
 `ConversationSession` name. Daemon scheduling, automatic recovery and retries,
@@ -64,7 +73,7 @@ and concurrent tool dispatch remain planned work.
   [conversation boundary](architecture/conversation.md).
 - For asset identity and persistence, read [assets](assets.md).
 - For executable tools and shell behavior, read [tools](tools.md).
-- For the crate responsibilities and dependency rules, read the
+- For crate dependency rules, read the
   [crate-boundary design](designs/organize-crate-boundaries.md).
 - For future scheduling, recovery, and side-effect constraints, read the
   [durable-execution plan](plans/execute-commands-durably.md).
