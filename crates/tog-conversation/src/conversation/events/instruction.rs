@@ -64,12 +64,33 @@ impl Display for InvalidInstructionId {
 
 impl Error for InvalidInstructionId {}
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Instruction {
     #[serde(rename = "instruction_id")]
     id: InstructionId,
     source: String,
     content: String,
+}
+
+#[derive(Deserialize)]
+struct InstructionSchema {
+    #[serde(rename = "instruction_id")]
+    id: InstructionId,
+    source: String,
+    content: String,
+}
+
+impl<'de> Deserialize<'de> for Instruction {
+    fn deserialize<DeserializerType>(
+        deserializer: DeserializerType,
+    ) -> Result<Self, DeserializerType::Error>
+    where
+        DeserializerType: Deserializer<'de>,
+    {
+        let schema = InstructionSchema::deserialize(deserializer)?;
+        Self::try_new(schema.id, schema.source, schema.content)
+            .map_err(DeserializerType::Error::custom)
+    }
 }
 
 impl Instruction {

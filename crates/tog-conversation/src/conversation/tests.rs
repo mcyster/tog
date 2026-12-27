@@ -464,7 +464,7 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
 #[test]
 fn conversation_rejects_a_deserialized_instruction_with_an_empty_source() {
     let conversation_id = ConversationId::new();
-    let conversation_event: ConversationEvent = serde_json::from_value(json!({
+    let error = serde_json::from_value::<ConversationEvent>(json!({
         "conversation_id": conversation_id,
         "id": ConversationEventId::new(),
         "timestamp": "2026-08-22T18:42:31.482Z",
@@ -473,14 +473,13 @@ fn conversation_rejects_a_deserialized_instruction_with_an_empty_source() {
         "source": "   ",
         "content": "Be concise."
     }))
-    .expect("derived deserialization should construct the conversation event");
+    .expect_err("an empty instruction source must be rejected on deserialization");
 
-    assert_eq!(
-        ConversationHistory::from_events(vec![conversation_event.clone()]),
-        Err(InvalidConversation::InvalidEvent {
-            event_id: conversation_event.id(),
-            reason: "instruction source must not be empty".to_owned(),
-        })
+    assert!(
+        error
+            .to_string()
+            .contains("instruction source must not be empty"),
+        "the rejection must identify the source, was: {error}"
     );
 }
 

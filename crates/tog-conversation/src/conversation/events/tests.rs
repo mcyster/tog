@@ -939,16 +939,34 @@ fn an_instruction_source_normalizes_surrounding_whitespace() {
 
 #[test]
 fn a_deserialized_instruction_with_an_empty_source_is_rejected() {
-    let restored: Instruction = serde_json::from_value(json!({
+    let error = serde_json::from_value::<Instruction>(json!({
         "instruction_id": "style",
         "source": "   ",
         "content": "Be concise."
     }))
-    .expect("derived deserialization should construct the instruction");
+    .expect_err("an empty source must be rejected on deserialization");
+
+    assert!(
+        error
+            .to_string()
+            .contains("instruction source must not be empty"),
+        "the rejection must identify the source, was: {error}"
+    );
+}
+
+#[test]
+fn a_deserialized_instruction_normalizes_its_source() {
+    let restored: Instruction = serde_json::from_value(json!({
+        "instruction_id": "style",
+        "source": "  cli  ",
+        "content": "Be concise."
+    }))
+    .expect("a valid instruction should deserialize");
 
     assert_eq!(
-        restored.ensure_valid(),
-        Err(InvalidInstruction::EmptySource)
+        restored.source(),
+        "cli",
+        "surrounding whitespace must be trimmed during deserialization"
     );
 }
 
