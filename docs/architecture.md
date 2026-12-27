@@ -42,7 +42,7 @@ together.
 | Foundation | `tog-tool` | Defines a tool and its portable description, and a toolset as a versioned collection of tools. | — |
 | Foundation | `tog-conversation` | Defines the conversation, its events, and the storage contracts that preserve it: conversations, stores, and assets. | `tog-tool` |
 | Foundation | `tog-model-driver` | Defines the contract through which a model participates in a conversation, with its input, output, and error types. | `tog-conversation`, `tog-tool` |
-| Foundation | `tog-session` | Remembers the participant's current conversation selection and defines the session persistence contract. | `tog-conversation` |
+| Foundation | `tog-session` | Remembers the participant's current conversation selection, defines the session persistence contract, and the `SessionKey` identity abstraction a surface uses to name a session. | `tog-conversation` |
 | Runtime | `tog-context` | Resolves the environment available to the application. | — |
 | Runtime | `tog-engine` | Runs conversations, invokes models, dispatches tool calls and records outcomes. | `tog-conversation`, `tog-model-driver`, `tog-tool` |
 | Application | `tog-cli` | Handles command-line interaction, resolves the participant's session, and selects the driver, stores and tools. | runtime and foundation crates |
@@ -78,16 +78,24 @@ crate. A tool family can share services and state within that crate.
 
 ### How the CLI runs a conversation
 
-The CLI selects a driver and local storage. It resolves the invoking shell's
-session key, reads that session's current conversation selection, and asks the
-engine to open the selected conversation or create a new one. Once a new
-conversation is created, the CLI persists the selection so later invocations
-continue it. It builds a shell toolset and passes it to the engine through the
-`tog_tool::Toolset` contract. `ConversationSession` retains the executable
-toolset across model invocations. The conversation records its portable
-`ToolsetDefinition` so the driver can present the tools to the model. The
-engine executes requested tools sequentially against the retained toolset and
-depends only on the contract, never on a concrete toolset implementation.
+A session key identifies the participant's session within the namespace of one
+surface. The `tog_session::SessionKey` trait exposes only a namespace and a
+value, so the session domain and its stores never enumerate the surfaces that
+use them. Each surface provides its own key implementation; the CLI provides
+`UnixSessionKey`, which identifies a Unix session by its session identifier,
+boot identifier, and session leader's start time so recycled identifiers are
+treated as new sessions.
+
+The CLI selects a driver and local storage. It derives a `UnixSessionKey` from
+the current process, reads that session's current conversation selection, and
+asks the engine to open the selected conversation or create a new one. Once a
+new conversation is created, the CLI persists the selection so later
+invocations continue it. It builds a shell toolset and passes it to the engine
+through the `tog_tool::Toolset` contract. `ConversationSession` retains the
+executable toolset across model invocations. The conversation records its
+portable `ToolsetDefinition` so the driver can present the tools to the model.
+The engine executes requested tools sequentially against the retained toolset
+and depends only on the contract, never on a concrete toolset implementation.
 
 The context/session model must not be inferred from the existing
 `ConversationSession` name. Daemon scheduling, automatic recovery and retries,

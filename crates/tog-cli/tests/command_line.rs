@@ -231,26 +231,15 @@ fn configured_command(server: &MockOpenAiServer, data_directory: &PathBuf) -> Co
     command
 }
 
-fn shell_quoted(argument: &str) -> String {
-    format!("'{}'", argument.replace('\'', "'\\''"))
-}
-
-fn configured_shell_command(
+fn configured_new_session_command(
     server: &MockOpenAiServer,
     data_directory: &PathBuf,
     tog_arguments: &[&str],
 ) -> Command {
-    let binary = env!("CARGO_BIN_EXE_tog");
-    let quoted_arguments = tog_arguments
-        .iter()
-        .map(|argument| shell_quoted(argument))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let script = format!("{} {quoted_arguments}; :", shell_quoted(binary));
-    let mut command = Command::new("sh");
+    let mut command = Command::new("setsid");
     command
-        .arg("-c")
-        .arg(&script)
+        .arg(env!("CARGO_BIN_EXE_tog"))
+        .args(tog_arguments)
         .env("OPENAI_API_KEY", "test-key")
         .env("TOG_OPENAI_BASE_URL", &server.base_url)
         .env("TOG_DATA_DIR", data_directory);
@@ -1858,13 +1847,13 @@ fn separate_shells_have_independent_conversations() {
     ]);
     let data_directory = temporary_data_directory();
 
-    let first_output = configured_shell_command(&server, &data_directory, &["First shell"])
+    let first_output = configured_new_session_command(&server, &data_directory, &["First shell"])
         .output()
         .expect("the first shell should run");
     assert!(first_output.status.success());
     let first_conversation_id = reported_conversation_id(&first_output.stderr);
 
-    let second_output = configured_shell_command(&server, &data_directory, &["Second shell"])
+    let second_output = configured_new_session_command(&server, &data_directory, &["Second shell"])
         .output()
         .expect("the second shell should run");
     assert!(second_output.status.success());

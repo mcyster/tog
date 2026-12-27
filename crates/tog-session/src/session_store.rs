@@ -5,9 +5,9 @@ mod error;
 use crate::session::{Session, SessionKey};
 
 pub trait SessionStore {
-    fn get(&self, key: &SessionKey) -> Result<Option<Session>, SessionStoreError>;
+    fn get(&self, key: &dyn SessionKey) -> Result<Option<Session>, SessionStoreError>;
 
-    fn save(&self, key: &SessionKey, session: &Session) -> Result<(), SessionStoreError>;
+    fn save(&self, key: &dyn SessionKey, session: &Session) -> Result<(), SessionStoreError>;
 }
 
 #[derive(Debug)]

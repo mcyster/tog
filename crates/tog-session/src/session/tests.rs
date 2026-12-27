@@ -1,4 +1,4 @@
-use crate::{InvalidSessionKey, Session, SessionKey};
+use crate::Session;
 use tog_conversation::ConversationId;
 
 #[test]
@@ -34,19 +34,4 @@ fn an_empty_session_round_trips_through_serialization() {
     )
     .expect("the session should deserialize");
     assert_eq!(restored, session);
-}
-
-#[test]
-fn a_session_key_rejects_an_empty_storage_key() {
-    assert_eq!(
-        SessionKey::new(String::new()),
-        Err(InvalidSessionKey::Empty)
-    );
-}
-
-#[test]
-fn a_session_key_exposes_its_opaque_storage_key() {
-    let key =
-        SessionKey::new("unix-shell:boot:123:456".to_owned()).expect("the key should be valid");
-    assert_eq!(key.storage_key(), "unix-shell:boot:123:456");
 }

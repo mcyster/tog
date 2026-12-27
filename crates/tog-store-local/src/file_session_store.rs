@@ -28,19 +28,20 @@ impl FileSessionStore {
         Ok(Self { root_directory })
     }
 
-    fn session_directory(&self, key: &SessionKey) -> PathBuf {
+    fn session_directory(&self, key: &dyn SessionKey) -> PathBuf {
         self.root_directory
             .join(SESSIONS_DIRECTORY_NAME)
-            .join(key.storage_key())
+            .join(safe_component(key.namespace()))
+            .join(hex_encode(key.value().as_bytes()))
     }
 
-    fn session_path(&self, key: &SessionKey) -> PathBuf {
+    fn session_path(&self, key: &dyn SessionKey) -> PathBuf {
         self.session_directory(key).join(SESSION_FILE_NAME)
     }
 }
 
 impl SessionStore for FileSessionStore {
-    fn get(&self, key: &SessionKey) -> Result<Option<Session>, SessionStoreError> {
+    fn get(&self, key: &dyn SessionKey) -> Result<Option<Session>, SessionStoreError> {
         let session_path = self.session_path(key);
         let bytes = match fs::read(&session_path) {
             Ok(bytes) => bytes,
@@ -56,7 +57,7 @@ impl SessionStore for FileSessionStore {
         Ok(Some(session))
     }
 
-    fn save(&self, key: &SessionKey, session: &Session) -> Result<(), SessionStoreError> {
+    fn save(&self, key: &dyn SessionKey, session: &Session) -> Result<(), SessionStoreError> {
         let session_directory = self.session_directory(key);
         private_directory::create(&session_directory)?;
         let _lock = lock::exclusive(&session_directory)?;
@@ -64,6 +65,26 @@ impl SessionStore for FileSessionStore {
         atomic_write(&session_directory, SESSION_FILE_NAME, &encoded)?;
         Ok(())
     }
+}
+
+fn safe_component(text: &str) -> String {
+    if !text.is_empty()
+        && text.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
+        })
+    {
+        text.to_owned()
+    } else {
+        hex_encode(text.as_bytes())
+    }
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        encoded.push_str(&format!("{byte:02x}"));
+    }
+    encoded
 }
 
 fn atomic_write(directory: &Path, file_name: &str, bytes: &[u8]) -> io::Result<()> {

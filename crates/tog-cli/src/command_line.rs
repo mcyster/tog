@@ -1,5 +1,4 @@
 mod prompt;
-mod session;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -20,7 +19,7 @@ use tog_driver_openrouter_completions::OpenRouterCompletionsModelDriver;
 use tog_driver_openrouter_responses::OpenRouterResponsesModelDriver;
 use tog_engine::{ConversationSession, ConversationSessionProgress, ConversationSessionResult};
 use tog_model_driver::ModelDriver;
-use tog_session::{Session, SessionStore};
+use tog_session::{Session, SessionStore, UnixSessionKey};
 use tog_store_local::{
     ConversationEventRecord, FileAssetStore, FileConversationStore, FileSessionStore,
 };
@@ -63,7 +62,7 @@ impl CommandLine {
                 let verbosity = arguments.verbosity;
                 let event_store = FileConversationStore::new(data_directory.clone())?;
                 let session_store = FileSessionStore::new(data_directory)?;
-                let session_key = session::resolve_session_key()?;
+                let session_key = UnixSessionKey::try_from_process()?;
                 let current_selection = session_store
                     .get(&session_key)?
                     .and_then(|session| session.current_conversation_id);
@@ -145,7 +144,7 @@ impl CommandLine {
                     Some(conversation_id) => conversation_id,
                     None => {
                         let session_store = FileSessionStore::new(data_directory)?;
-                        let session_key = session::resolve_session_key()?;
+                        let session_key = UnixSessionKey::try_from_process()?;
                         session_store
                             .get(&session_key)?
                             .and_then(|session| session.current_conversation_id)
@@ -172,7 +171,7 @@ impl CommandLine {
                     let event_store = FileConversationStore::new(data_directory.clone())?;
                     event_store.get(resume_arguments.conversation_id)?;
                     let session_store = FileSessionStore::new(data_directory)?;
-                    let session_key = session::resolve_session_key()?;
+                    let session_key = UnixSessionKey::try_from_process()?;
                     let session = Session::selecting(resume_arguments.conversation_id);
                     session_store.save(&session_key, &session)?;
                     Ok(CommandOutcome::ConversationResumed)

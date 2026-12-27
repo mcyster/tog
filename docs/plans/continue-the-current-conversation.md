@@ -6,10 +6,11 @@ Changing directories should change where tools run while preserving the discussi
 
 > **Implementation state.** The lightweight session model implements steps 1-4
 > below without sessions having their own identity, adoption, sharing, or
-> discovery. Each session is a `tog_session::Session` keyed by an opaque
-> `SessionKey` that the CLI derives from the invoking shell's process identity.
-> `SessionId`, adoption, and binding history remain open. See the follow-up at
-> the end.
+> discovery. Each session is a `tog_session::Session` keyed by a
+> `tog_session::SessionKey`, a trait the surface implements. The CLI provides
+> `UnixSessionKey`, which identifies a Unix session by its session identifier,
+> boot identifier, and session leader's start time. `SessionId`, adoption, and
+> binding history remain open. See the follow-up at the end.
 
 ```sh
 tog "How does the CLI select a driver?"
