@@ -330,9 +330,9 @@ impl ObservingTool {
         Self {
             definition: ToolDefinition::try_new(
                 ToolName::try_new("observe".to_owned()).expect("the tool name should be valid"),
-                "Observe execution order and overlap.".to_owned(),
+                Some("Observe execution order and overlap.".to_owned()),
                 json_schema!({ "type": "object" }),
-                json_schema!({ "type": "object" }),
+                Some(json_schema!({ "type": "object" })),
             )
             .expect("the tool definition should be valid"),
             active: Arc::new(AtomicUsize::new(0)),
@@ -343,20 +343,8 @@ impl ObservingTool {
 }
 
 impl tog_context::toolset::ToolDefinition for ObservingTool {
-    fn name(&self) -> &tog::conversation::ToolName {
-        self.definition.name()
-    }
-
-    fn description(&self) -> &str {
-        self.definition.description()
-    }
-
-    fn parameters(&self) -> &schemars::Schema {
-        self.definition.parameters()
-    }
-
-    fn result(&self) -> &schemars::Schema {
-        self.definition.result()
+    fn definition(&self) -> &tog::conversation::ToolDefinition {
+        &self.definition
     }
 }
 
@@ -1291,9 +1279,9 @@ impl BoundTool {
             binding,
             definition: ToolDefinition::try_new(
                 ToolName::try_new("bound_tool".to_owned()).expect("the tool name should be valid"),
-                "Report the binding captured at discovery.".to_owned(),
+                Some("Report the binding captured at discovery.".to_owned()),
                 json_schema!({ "type": "object" }),
-                json_schema!({ "type": "object" }),
+                Some(json_schema!({ "type": "object" })),
             )
             .expect("the tool definition should be valid"),
         }
@@ -1301,20 +1289,8 @@ impl BoundTool {
 }
 
 impl tog_context::toolset::ToolDefinition for BoundTool {
-    fn name(&self) -> &tog::conversation::ToolName {
-        self.definition.name()
-    }
-
-    fn description(&self) -> &str {
-        self.definition.description()
-    }
-
-    fn parameters(&self) -> &schemars::Schema {
-        self.definition.parameters()
-    }
-
-    fn result(&self) -> &schemars::Schema {
-        self.definition.result()
+    fn definition(&self) -> &tog::conversation::ToolDefinition {
+        &self.definition
     }
 }
 

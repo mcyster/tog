@@ -1,6 +1,5 @@
 use tog::conversation::{
-    Tool as ConversationTool, ToolAvailability, ToolDefinition as ConversationToolDefinition,
-    Tools, ToolsetVersion as ConversationToolsetVersion,
+    Tool as ConversationTool, ToolAvailability, Tools, ToolsetVersion as ConversationToolsetVersion,
 };
 
 use super::Toolset;
@@ -13,16 +12,7 @@ impl Toolset {
             .tools
             .iter()
             .map(|tool| {
-                ConversationTool::new(
-                    ConversationToolDefinition::try_new(
-                        tool.name().clone(),
-                        tool.description().to_owned(),
-                        tool.parameters().clone(),
-                        tool.result().clone(),
-                    )
-                    .expect("tool definitions in a toolset are valid by construction"),
-                    ToolAvailability::Immediate,
-                )
+                ConversationTool::new(tool.definition().clone(), ToolAvailability::Immediate)
             })
             .collect();
         Tools::new(version, tools)

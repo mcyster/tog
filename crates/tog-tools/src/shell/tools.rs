@@ -39,20 +39,8 @@ impl ShellExecuteTool {
 }
 
 impl ToolDefinition for ShellExecuteTool {
-    fn name(&self) -> &ToolName {
-        self.definition.name()
-    }
-
-    fn description(&self) -> &str {
-        self.definition.description()
-    }
-
-    fn parameters(&self) -> &Schema {
-        self.definition.parameters()
-    }
-
-    fn result(&self) -> &Schema {
-        self.definition.result()
+    fn definition(&self) -> &tog::conversation::ToolDefinition {
+        &self.definition
     }
 }
 
@@ -100,20 +88,8 @@ impl ShellWaitTool {
 }
 
 impl ToolDefinition for ShellWaitTool {
-    fn name(&self) -> &ToolName {
-        self.definition.name()
-    }
-
-    fn description(&self) -> &str {
-        self.definition.description()
-    }
-
-    fn parameters(&self) -> &Schema {
-        self.definition.parameters()
-    }
-
-    fn result(&self) -> &Schema {
-        self.definition.result()
+    fn definition(&self) -> &tog::conversation::ToolDefinition {
+        &self.definition
     }
 }
 
@@ -160,20 +136,8 @@ impl ShellCancelTool {
 }
 
 impl ToolDefinition for ShellCancelTool {
-    fn name(&self) -> &ToolName {
-        self.definition.name()
-    }
-
-    fn description(&self) -> &str {
-        self.definition.description()
-    }
-
-    fn parameters(&self) -> &Schema {
-        self.definition.parameters()
-    }
-
-    fn result(&self) -> &Schema {
-        self.definition.result()
+    fn definition(&self) -> &tog::conversation::ToolDefinition {
+        &self.definition
     }
 }
 
@@ -220,20 +184,8 @@ impl StreamReadTool {
 }
 
 impl ToolDefinition for StreamReadTool {
-    fn name(&self) -> &ToolName {
-        self.definition.name()
-    }
-
-    fn description(&self) -> &str {
-        self.definition.description()
-    }
-
-    fn parameters(&self) -> &Schema {
-        self.definition.parameters()
-    }
-
-    fn result(&self) -> &Schema {
-        self.definition.result()
+    fn definition(&self) -> &tog::conversation::ToolDefinition {
+        &self.definition
     }
 }
 
@@ -266,9 +218,9 @@ fn tool_definition(
 ) -> tog::conversation::ToolDefinition {
     tog::conversation::ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        description.to_owned(),
+        Some(description.to_owned()),
         parameters,
-        result,
+        Some(result),
     )
     .expect("the tool definition should be valid")
 }

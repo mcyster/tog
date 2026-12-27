@@ -11,9 +11,12 @@ tool APIs or event formats. One refinement was agreed after this plan was
 merged: versioning is a provider responsibility. `ToolDefinition` has no
 `version()`, individual tools have no version management, and the toolset
 derives its version deterministically from the complete definitions and the
-available provider provenance. The interfaces below are the implemented Rust
-contracts. This change adds no authorization framework and no MCP server or
-client; both remain design constraints preserved by the contract.
+available provider provenance. The serialized `ToolDefinition` also
+intentionally conforms to the MCP `Tool` schema, making the definition the
+canonical exchange shape with MCP while model drivers retain translation
+responsibility. The interfaces below are the implemented Rust contracts.
+This change adds no authorization framework and no MCP server, client, or
+transport; both remain design constraints preserved by the contract.
 
 ## Responsibilities
 
@@ -90,14 +93,12 @@ them from model input by default. Replay requires no discovery or execution.
 This Rust sketch omits async and ownership details.
 
 ```rust
-trait ToolDefinition {
-    fn name(&self) -> &ToolName;
-    fn description(&self) -> &str;
-    fn parameters(&self) -> &Schema;
-    fn result(&self) -> &Schema;
+// tog-context: the executable side of the contract.
+pub trait ToolDefinition: Send + Sync {
+    fn definition(&self) -> &tog::conversation::ToolDefinition;
 }
 
-trait Tool: ToolDefinition {
+pub trait Tool: ToolDefinition {
     fn execute(&self, arguments: Value) -> Result<Value, OperationFailure>;
 }
 
@@ -107,15 +108,23 @@ impl Toolset {
     pub fn get(&self, name: &ToolName) -> Option<&dyn Tool> { ... }
 }
 
-trait ToolProvider {
+pub trait ToolProvider {
     fn tools(&self) -> Result<Toolset, DiscoveryError>;
 }
 ```
 
-The implemented `ToolDefinition` has no `version()` and no `required_scopes()`.
-Toolsets own versioning through derivation, and this change introduces no
-authorization framework: the surface still owns authorization decisions
-without a new policy engine.
+`tog::conversation::ToolDefinition` is the canonical exchange shape: its
+serialized JSON intentionally conforms to the MCP `Tool` schema.
+`inputSchema` is required and must describe a JSON object; `description` and
+`outputSchema` are optional; optional and unknown MCP attributes survive
+round trips; and Tog-specific extensions use namespaced `_meta` entries. The
+trait exposes the full definition object so no information is lost between
+providers, toolsets, and the conversation. Model drivers translate the shape
+into provider-specific representations.
+
+The implementation adds no authorization framework: the surface still owns
+authorization decisions without a new policy engine, and `ToolDefinition`
+carries no version, no scope list, and no executable state.
 
 A caller can inspect a tool's requirements before using it.
 
@@ -162,5 +171,9 @@ server and no new policy engine were required.
   Remove the last tool and check the empty declaration.
 - Start a shell process, discover again, and read its output: the conversation
   records the correlated responses across discoveries.
+- Tool definitions serialize to MCP `Tool` JSON and independently authored MCP
+  fixtures round trip: minimal and complete definitions, optional and unknown
+  attributes, namespaced `_meta`, rejected non-object input schema roots, and
+  any output schema root are covered by contract tests.
 - Authorization and MCP remain design constraints preserved by the contract;
   this change does not implement either.

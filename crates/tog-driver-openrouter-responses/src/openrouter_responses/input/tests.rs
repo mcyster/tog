@@ -310,7 +310,11 @@ fn provider_tools_translate_definitions_without_dropping_schema_metadata() {
         "the provider parameter schema must drop record schema metadata"
     );
     assert!(
-        definition.parameters().as_value().get("$schema").is_some(),
+        definition
+            .input_schema()
+            .as_value()
+            .get("$schema")
+            .is_some(),
         "the recorded definition must keep its schema metadata"
     );
 }

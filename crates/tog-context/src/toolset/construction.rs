@@ -45,9 +45,9 @@ impl Display for ToolsetVersion {
 fn ensure_unique_names(tools: &[Box<dyn Tool>]) -> Result<(), DiscoveryError> {
     let mut seen = HashSet::new();
     for tool in tools {
-        if !seen.insert(tool.name()) {
+        if !seen.insert(tool.definition().name()) {
             return Err(DiscoveryError::DuplicateToolName {
-                name: tool.name().clone(),
+                name: tool.definition().name().clone(),
             });
         }
     }
@@ -56,14 +56,15 @@ fn ensure_unique_names(tools: &[Box<dyn Tool>]) -> Result<(), DiscoveryError> {
 
 fn ensure_valid_definitions(tools: &[Box<dyn Tool>]) -> Result<(), DiscoveryError> {
     for tool in tools {
+        let definition = tool.definition();
         ConversationToolDefinition::try_new(
-            tool.name().clone(),
-            tool.description().to_owned(),
-            tool.parameters().clone(),
-            tool.result().clone(),
+            definition.name().clone(),
+            definition.description().map(str::to_owned),
+            definition.input_schema().clone(),
+            definition.output_schema().cloned(),
         )
         .map_err(|reason| DiscoveryError::InvalidDefinition {
-            name: tool.name().clone(),
+            name: definition.name().clone(),
             reason: reason.to_string(),
         })?;
     }
@@ -74,12 +75,7 @@ fn derive_version(tools: &[Box<dyn Tool>], provenance: &[String]) -> ToolsetVers
     let mut definitions = tools
         .iter()
         .map(|tool| {
-            serde_json::json!({
-                "name": tool.name().as_str(),
-                "description": tool.description(),
-                "parameters": tool.parameters().as_value(),
-                "result": tool.result().as_value(),
-            })
+            serde_json::to_value(tool.definition()).expect("the tool definition should serialize")
         })
         .collect::<Vec<_>>();
     definitions.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));

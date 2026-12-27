@@ -313,8 +313,8 @@ fn provider_tool(definition: &tog::conversation::ToolDefinition) -> Value {
         "type": "function",
         "function": {
             "name": definition.name().as_str(),
-            "description": definition.description(),
-            "parameters": provider_schema(definition.parameters()),
+            "description": definition.description().unwrap_or_default(),
+            "parameters": provider_schema(definition.input_schema()),
         }
     })
 }

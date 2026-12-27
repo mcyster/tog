@@ -68,13 +68,13 @@ pub(super) fn source() -> ModelSource {
 pub(super) fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        "Run a command.".to_owned(),
+        Some("Run a command.".to_owned()),
         schemars::json_schema!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": { "command": { "type": "string" } }
         }),
-        schemars::json_schema!({ "type": "object" }),
+        Some(schemars::json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }

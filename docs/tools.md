@@ -14,9 +14,10 @@ The conversation owns portable tool meaning:
   toolset, and an empty declaration removes all tools. Earlier declarations
   remain in the ordered history. The version is opaque conversation data kept
   for debugging; model drivers omit it from model input.
-- `ToolDefinition` contains a name, a description, a `parameters` JSON Schema,
-  and a `result` JSON Schema. Definitions are not versioned individually;
-  versioning belongs to the provider's toolset.
+- `ToolDefinition` contains a name, a description, and MCP-conforming
+  `inputSchema` and `outputSchema` JSON Schemas, as described below.
+  Definitions are not versioned individually; versioning belongs to the
+  provider's toolset.
 - `ToolRequest` contains a portable `ToolCallId`, the tool name, JSON
   arguments, the producing `ModelInvocationId`, and optional `ModelData`.
 - `ToolResponse` references the same `ToolCallId` and contains a `ToolOutcome`:
@@ -28,6 +29,29 @@ translates completed provider tool calls into portable requests. The caller
 executes tools and persists responses. Executable implementations, tool
 providers, and credentials remain outside the conversation and are never
 persisted.
+
+### MCP conformance
+
+The serialized `ToolDefinition` intentionally conforms to the MCP `Tool`
+schema (MCP specification 2026-07-28,
+[modelcontextprotocol.io/specification/2026-07-28/schema#tool](https://modelcontextprotocol.io/specification/2026-07-28/schema#tool)).
+A native Tog tool translates to an MCP tool and back without loss, so an MCP
+client or server can consume tog's recorded definitions directly.
+
+- Field names match MCP: `name` and `inputSchema` are required; `description`
+  and `outputSchema` are optional MCP attributes and are omitted when absent.
+- `inputSchema` must describe a JSON object at its root, matching MCP's
+  requirement that tool arguments are JSON objects. `outputSchema` may
+  describe any JSON value.
+- Optional MCP attributes such as `title`, and unknown attributes, survive
+  round trips unchanged.
+- Tog-specific extensions belong in namespaced `_meta` entries, using MCP's
+  extension mechanism with reverse-DNS prefixes such as `io.tog/`.
+- Future changes must preserve this compatibility.
+
+Model drivers translate `ToolDefinition` into provider-specific
+representations; the MCP shape is the canonical exchange form, not a
+provider protocol.
 
 `ToolDefinition` schemas are derived from Rust parameter and result types with
 [Schemars](https://docs.rs/schemars). Schemars generates JSON Schema; it does
@@ -215,8 +239,6 @@ approval prompts, sandbox policies, allowlists, or automatic retries.
 ## Dependencies
 
 - `schemars` derives JSON Schema from Rust types, as described above.
-  `tog-context` also depends on schemars because its executable tool contract
-  exposes the parameter and result schemas.
 - `sha2` provides a stable content hash for deriving toolset versions. The
   standard library has no hash with a stable output across processes and
   releases, and the same definitions must derive the same version everywhere;

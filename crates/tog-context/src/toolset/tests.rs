@@ -29,20 +29,8 @@ impl EchoTool {
 }
 
 impl ToolDefinition for EchoTool {
-    fn name(&self) -> &ToolName {
-        self.definition.name()
-    }
-
-    fn description(&self) -> &str {
-        self.definition.description()
-    }
-
-    fn parameters(&self) -> &schemars::Schema {
-        self.definition.parameters()
-    }
-
-    fn result(&self) -> &schemars::Schema {
-        self.definition.result()
+    fn definition(&self) -> &tog::conversation::ToolDefinition {
+        &self.definition
     }
 }
 
@@ -84,20 +72,8 @@ impl GreetingTool {
 }
 
 impl ToolDefinition for GreetingTool {
-    fn name(&self) -> &ToolName {
-        self.definition.name()
-    }
-
-    fn description(&self) -> &str {
-        self.definition.description()
-    }
-
-    fn parameters(&self) -> &schemars::Schema {
-        self.definition.parameters()
-    }
-
-    fn result(&self) -> &schemars::Schema {
-        self.definition.result()
+    fn definition(&self) -> &tog::conversation::ToolDefinition {
+        &self.definition
     }
 }
 
@@ -117,9 +93,9 @@ fn tool_definition(
 ) -> tog::conversation::ToolDefinition {
     tog::conversation::ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        description,
+        Some(description),
         parameters,
-        json_schema!({ "type": "object" }),
+        Some(json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }
@@ -250,41 +226,25 @@ fn a_toolset_rejects_duplicate_names() {
 
 #[test]
 fn a_toolset_rejects_an_invalid_definition() {
-    struct BlankDescriptionTool {
-        name: ToolName,
-        parameters: schemars::Schema,
-        result: schemars::Schema,
+    let invalid_definition: tog::conversation::ToolDefinition =
+        serde_json::from_value(serde_json::json!({
+            "name": "echo",
+            "description": "   ",
+            "inputSchema": { "type": "object" }
+        }))
+        .expect("the invalid definition should deserialize");
+
+    struct WrappedTool {
+        definition: tog::conversation::ToolDefinition,
     }
 
-    impl BlankDescriptionTool {
-        fn new() -> Self {
-            Self {
-                name: ToolName::try_new("echo".to_owned()).expect("the tool name should be valid"),
-                parameters: json_schema!({ "type": "object" }),
-                result: json_schema!({ "type": "object" }),
-            }
-        }
-    }
-
-    impl ToolDefinition for BlankDescriptionTool {
-        fn name(&self) -> &ToolName {
-            &self.name
-        }
-
-        fn description(&self) -> &str {
-            "  "
-        }
-
-        fn parameters(&self) -> &schemars::Schema {
-            &self.parameters
-        }
-
-        fn result(&self) -> &schemars::Schema {
-            &self.result
+    impl ToolDefinition for WrappedTool {
+        fn definition(&self) -> &tog::conversation::ToolDefinition {
+            &self.definition
         }
     }
 
-    impl Tool for BlankDescriptionTool {
+    impl Tool for WrappedTool {
         fn execute<'execute>(
             &'execute self,
             _arguments: Value,
@@ -294,7 +254,10 @@ fn a_toolset_rejects_an_invalid_definition() {
     }
 
     assert!(matches!(
-        Toolset::try_new(vec![Box::new(BlankDescriptionTool::new())], Vec::new()),
+        Toolset::try_new(
+            vec![Box::new(WrappedTool { definition: invalid_definition })],
+            Vec::new(),
+        ),
         Err(DiscoveryError::InvalidDefinition { name, reason })
             if name.as_str() == "echo" && reason == "tool description must not be empty"
     ));
@@ -307,13 +270,15 @@ fn a_toolset_lists_and_looks_up_tools() {
 
     let names = toolset
         .tools()
-        .map(|tool| tool.name().as_str())
+        .map(|tool| tool.definition().name().as_str())
         .collect::<Vec<_>>();
     assert_eq!(names, ["echo", "greet"]);
     let echo = ToolName::try_new("echo".to_owned()).expect("the tool name should be valid");
     let unknown = ToolName::try_new("missing".to_owned()).expect("the tool name should be valid");
     assert_eq!(
-        toolset.get(&echo).map(|tool| tool.name().as_str()),
+        toolset
+            .get(&echo)
+            .map(|tool| tool.definition().name().as_str()),
         Some("echo")
     );
     assert!(toolset.get(&unknown).is_none());
@@ -354,7 +319,7 @@ async fn a_composite_provider_combines_toolsets_from_different_providers() {
 
     let names = toolset
         .tools()
-        .map(|tool| tool.name().as_str())
+        .map(|tool| tool.definition().name().as_str())
         .collect::<Vec<_>>();
     assert_eq!(names, ["echo", "greet"]);
 }

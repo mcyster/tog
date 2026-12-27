@@ -18,9 +18,9 @@ use crate::conversation::{
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        "Run something.".to_owned(),
+        Some("Run something.".to_owned()),
         json_schema!({ "type": "object" }),
-        json_schema!({ "type": "object" }),
+        Some(json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }
@@ -270,8 +270,8 @@ fn conversation_rejects_invalid_deserialized_tool_definitions() {
             "definition": {
                 "name": "shell",
                 "description": "   ",
-                "parameters": { "type": "object" },
-                "result": { "type": "object" }
+                "inputSchema": { "type": "object" },
+                "outputSchema": { "type": "object" }
             },
             "availability": "immediate"
         }]

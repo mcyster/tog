@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 use std::str::FromStr;
@@ -5,6 +6,7 @@ use std::str::FromStr;
 use schemars::Schema;
 use serde::de::Error as DeserializeError;
 use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 
 use super::{
     InvalidToolDefinition, InvalidToolsetVersion, ToolDefinition, ToolName, ToolsetVersion,
@@ -92,15 +94,17 @@ impl<'de> Deserialize<'de> for ToolName {
 impl ToolDefinition {
     pub fn try_new(
         name: ToolName,
-        description: String,
-        parameters: Schema,
-        result: Schema,
+        description: Option<String>,
+        input_schema: Schema,
+        output_schema: Option<Schema>,
     ) -> Result<Self, InvalidToolDefinition> {
         let definition = Self {
             name,
+            input_schema,
+            output_schema,
             description,
-            parameters,
-            result,
+            _meta: None,
+            extra: BTreeMap::new(),
         };
         definition.ensure_valid()?;
         Ok(definition)
@@ -110,25 +114,44 @@ impl ToolDefinition {
         &self.name
     }
 
-    pub fn description(&self) -> &str {
-        &self.description
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
     }
 
-    pub fn parameters(&self) -> &Schema {
-        &self.parameters
+    pub fn input_schema(&self) -> &Schema {
+        &self.input_schema
     }
 
     #[allow(dead_code)]
-    pub fn result(&self) -> &Schema {
-        &self.result
+    pub fn output_schema(&self) -> Option<&Schema> {
+        self.output_schema.as_ref()
+    }
+
+    #[allow(dead_code)]
+    pub fn meta(&self) -> Option<&BTreeMap<String, Value>> {
+        self._meta.as_ref()
+    }
+
+    #[allow(dead_code)]
+    pub fn extra(&self) -> &BTreeMap<String, Value> {
+        &self.extra
     }
 
     pub(crate) fn ensure_valid(&self) -> Result<(), InvalidToolDefinition> {
-        if self.description.trim().is_empty() {
+        if let Some(description) = &self.description
+            && description.trim().is_empty()
+        {
             return Err(InvalidToolDefinition::EmptyDescription);
+        }
+        if !input_schema_describes_object(&self.input_schema) {
+            return Err(InvalidToolDefinition::InputSchemaNotObject);
         }
         Ok(())
     }
+}
+
+fn input_schema_describes_object(schema: &Schema) -> bool {
+    schema.as_value().get("type").and_then(Value::as_str) == Some("object")
 }
 
 impl Display for InvalidToolDefinition {
@@ -136,6 +159,9 @@ impl Display for InvalidToolDefinition {
         match self {
             Self::EmptyToolName => write!(formatter, "tool name must not be empty"),
             Self::EmptyDescription => write!(formatter, "tool description must not be empty"),
+            Self::InputSchemaNotObject => {
+                write!(formatter, "tool input schema must describe a JSON object")
+            }
         }
     }
 }

@@ -52,9 +52,9 @@ fn tool_definition(name: &str) -> crate::conversation::ToolDefinition {
     crate::conversation::ToolDefinition::try_new(
         crate::conversation::ToolName::try_new(name.to_owned())
             .expect("the tool name should be valid"),
-        "Run a command.".to_owned(),
+        Some("Run a command.".to_owned()),
         schemars::json_schema!({ "type": "object" }),
-        schemars::json_schema!({ "type": "object" }),
+        Some(schemars::json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }
@@ -288,6 +288,10 @@ fn a_tools_event_persists_full_definitions_with_availability() {
     assert_eq!(value["tools"][0]["availability"], "immediate");
     assert_eq!(value["tools"][1]["availability"], "discoverable");
     assert_eq!(value["tools"][0]["definition"]["name"], "shell");
+    assert_eq!(
+        value["tools"][0]["definition"]["inputSchema"]["type"],
+        "object"
+    );
     let restored: ConversationEvent =
         serde_json::from_value(value).expect("the tools event should deserialize");
     assert_eq!(restored, event);

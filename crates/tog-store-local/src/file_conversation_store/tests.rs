@@ -63,9 +63,9 @@ fn user_record(
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        "Run a command.".to_owned(),
+        Some("Run a command.".to_owned()),
         json_schema!({ "type": "object" }),
-        json_schema!({ "type": "object" }),
+        Some(json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }

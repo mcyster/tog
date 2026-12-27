@@ -107,13 +107,13 @@ fn semantic_input_projects_canonical_events_and_ignores_auxiliary_records() {
 fn tool_definition(name: &str) -> ToolDefinition {
     ToolDefinition::try_new(
         ToolName::try_new(name.to_owned()).expect("the tool name should be valid"),
-        "Run a command.".to_owned(),
+        Some("Run a command.".to_owned()),
         schemars::json_schema!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": { "command": { "type": "string" } }
         }),
-        schemars::json_schema!({ "type": "object" }),
+        Some(schemars::json_schema!({ "type": "object" })),
     )
     .expect("the tool definition should be valid")
 }
@@ -135,7 +135,11 @@ fn provider_tools_translate_definitions_without_mutating_them() {
         })
     );
     assert!(
-        definition.parameters().as_value().get("$schema").is_some(),
+        definition
+            .input_schema()
+            .as_value()
+            .get("$schema")
+            .is_some(),
         "the recorded definition must keep its schema metadata"
     );
 }

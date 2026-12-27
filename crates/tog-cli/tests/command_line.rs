@@ -500,9 +500,9 @@ fn turn_persists_events_and_prints_semantic_output() {
         "shell_execute"
     );
     assert!(
-        tools_event["tools"][0]["definition"]["parameters"]["properties"]["commands"].is_object()
+        tools_event["tools"][0]["definition"]["inputSchema"]["properties"]["commands"].is_object()
     );
-    assert!(tools_event["tools"][0]["definition"]["result"].is_object());
+    assert!(tools_event["tools"][0]["definition"]["outputSchema"]["type"] == "object");
     let declared_names = tools_event["tools"]
         .as_array()
         .expect("the tools event should list tools")

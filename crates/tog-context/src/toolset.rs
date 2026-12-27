@@ -5,7 +5,6 @@ mod declaration;
 mod tests;
 
 use futures_util::future::BoxFuture;
-use schemars::Schema;
 use serde_json::Value;
 
 use tog::conversation::{OperationFailure, ToolName};
@@ -20,13 +19,7 @@ pub struct Toolset {
 pub struct ToolsetVersion(String);
 
 pub trait ToolDefinition: Send + Sync {
-    fn name(&self) -> &ToolName;
-
-    fn description(&self) -> &str;
-
-    fn parameters(&self) -> &Schema;
-
-    fn result(&self) -> &Schema;
+    fn definition(&self) -> &tog::conversation::ToolDefinition;
 }
 
 pub trait Tool: ToolDefinition {
@@ -64,7 +57,7 @@ impl Toolset {
     pub fn get(&self, name: &ToolName) -> Option<&dyn Tool> {
         self.tools
             .iter()
-            .find(|tool| tool.name() == name)
+            .find(|tool| tool.definition().name() == name)
             .map(|tool| tool.as_ref())
     }
 }
