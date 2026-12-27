@@ -5,8 +5,6 @@ use std::str::FromStr;
 use serde::de::Error as DeserializeError;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::AssetId;
-
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct MimeType(String);
@@ -50,42 +48,6 @@ impl Display for InvalidMimeType {
 }
 
 impl Error for InvalidMimeType {}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub struct AssetMetadata {
-    id: AssetId,
-    name: String,
-    mime_type: MimeType,
-    byte_size: u64,
-}
-
-impl AssetMetadata {
-    pub fn new(id: AssetId, name: String, mime_type: MimeType, byte_size: u64) -> Self {
-        Self {
-            id,
-            name,
-            mime_type,
-            byte_size,
-        }
-    }
-
-    pub fn id(&self) -> AssetId {
-        self.id
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn mime_type(&self) -> &MimeType {
-        &self.mime_type
-    }
-
-    pub fn byte_size(&self) -> u64 {
-        self.byte_size
-    }
-}
 
 #[cfg(test)]
 mod tests;

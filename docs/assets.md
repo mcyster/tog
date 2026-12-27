@@ -18,38 +18,50 @@ An asset has:
 - immutable content bytes.
 
 The name, MIME type, and content are fixed once an asset is stored. There is no
-revision management, extracted text, renaming, or deletion. Metadata exposes
+revision management, extracted text, renaming, or deletion. The asset exposes
 the content size in bytes.
 
 ## Store contract
 
 `AssetStore` is the neutral persistence boundary. It supports:
 
-- adding an asset from a reader and returning its `AssetId`
-- reading metadata by `AssetId`
-- reading content as a reader
-- listing metadata without loading content
+- storing an asset from a reader with `create`, which returns the complete
+  immutable `Asset`
+- getting an asset by `AssetId` with `get`
+- reading content as a reader with `read`
+- listing every asset's metadata without loading content with `list`
 
-Content is streamed both in and out, so large assets need not fit in memory.
-The contract exposes no filesystem paths or types; a future remote or
-object-storage implementation can replace the filesystem implementation.
+`get` and `list` never load content. Content is streamed both in and out, so
+large assets need not fit in memory. The contract exposes no filesystem paths
+or types; a future remote or object-storage implementation can replace the
+filesystem implementation.
+
+An unknown `AssetId` is reported as not found. In a committed asset directory,
+missing or invalid metadata, metadata that names a different asset, or missing
+content is corruption and surfaces as a corruption error rather than being
+ignored; genuine I/O failures are preserved.
 
 ## Filesystem implementation
 
 Assets live under the resolved data directory alongside `conversations/`:
 
 ```text
-<data>/assets/<storage-key>/metadata.json
-<data>/assets/<storage-key>/content
+<data>/assets/<asset-id>/metadata.json
+<data>/assets/<asset-id>/content
 ```
 
 `<data>` is resolved from `$TOG_DATA_DIR`, else `$XDG_DATA_HOME/tog`, else
-`$HOME/.local/share/tog`, matching the event store. The storage key is the
-`ast_<uuid>` form used for display, serialization, and references. An asset
-directory appears only after both files are fully written and synced, so a torn
-write stays in a hidden staging directory that listings ignore. Adding an asset
-returns its `AssetId` only after the commit succeeds, and an existing asset is
-never overwritten or mutated.
+`$HOME/.local/share/tog`, matching the event store. The asset's canonical
+textual identifier, the `ast_<uuid>` form used for display, serialization, and
+references, names its directory. An asset directory appears only after both
+files are fully written and synced: content is streamed into a hidden staging
+directory, its size is measured, and the directory is renamed into place only
+after the metadata file is written and synced. A torn write stays in a hidden
+staging directory that listings ignore; a failed write removes its staging
+directory. Creating an asset returns its `Asset` only after the commit
+succeeds, and an existing asset is never overwritten or mutated. Once
+published, an asset is not deleted, even when a later step of the same write
+fails.
 
 ## Command line
 

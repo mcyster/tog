@@ -1,24 +1,27 @@
 mod asset;
 mod error;
+mod id;
+mod mime_type;
 
 use std::io::{self, Read};
 
-pub use asset::{AssetId, AssetMetadata, InvalidAssetId, InvalidMimeType, MimeType};
+pub use asset::Asset;
+pub use id::{AssetId, InvalidAssetId};
+pub use mime_type::{InvalidMimeType, MimeType};
 
 pub trait AssetStore {
-    fn add(
+    fn create(
         &self,
         name: String,
         mime_type: MimeType,
         content: Box<dyn Read>,
-    ) -> Result<AssetId, AssetStoreError>;
+    ) -> Result<Asset, AssetStoreError>;
 
-    fn metadata(&self, asset_id: AssetId) -> Result<AssetMetadata, AssetStoreLoadError>;
+    fn get(&self, id: AssetId) -> Result<Asset, AssetStoreLoadError>;
 
-    #[allow(dead_code)]
-    fn read(&self, asset_id: AssetId) -> Result<Box<dyn Read>, AssetStoreLoadError>;
+    fn read(&self, id: AssetId) -> Result<Box<dyn Read>, AssetStoreLoadError>;
 
-    fn list(&self) -> Result<Vec<AssetMetadata>, AssetStoreError>;
+    fn list(&self) -> Result<Vec<Asset>, AssetStoreError>;
 }
 
 #[derive(Debug)]
