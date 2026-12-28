@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use process_wrap::tokio::{ChildWrapper, CommandWrap, ProcessSession};
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::{Child, Command};
+use tokio::process::{ChildStderr, ChildStdout};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -45,7 +46,6 @@ pub(super) struct Execution {
     standard_output: Arc<OutputStream>,
     standard_error: Arc<OutputStream>,
     combined_output: Arc<OutputStream>,
-    process_id: u32,
     termination: watch::Sender<bool>,
     signals: ExecutionSignals,
     completion: Mutex<Completion>,
@@ -53,10 +53,9 @@ pub(super) struct Execution {
 }
 
 struct SpawnedProcess {
-    child: Child,
-    process_id: u32,
-    standard_output: tokio::process::ChildStdout,
-    standard_error: tokio::process::ChildStderr,
+    child: Box<dyn ChildWrapper>,
+    standard_output: ChildStdout,
+    standard_error: ChildStderr,
 }
 
 impl Execution {
@@ -74,7 +73,6 @@ impl Execution {
             standard_output: Arc::clone(&standard_output),
             standard_error: Arc::clone(&standard_error),
             combined_output: Arc::clone(&combined_output),
-            process_id: process.process_id,
             termination,
             signals: ExecutionSignals::default(),
             completion: Mutex::new(Completion::default()),
@@ -105,25 +103,22 @@ impl Execution {
     }
 
     fn spawn(commands: String) -> Result<SpawnedProcess, OperationFailure> {
-        let mut command = Command::new("/bin/sh");
-        command
-            .arg("-c")
-            .arg(commands)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+        let mut command = CommandWrap::with_new("/bin/sh", |command| {
+            command
+                .arg("-c")
+                .arg(commands)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+        });
+        command.wrap(ProcessSession);
         let mut child = command.spawn().map_err(|error| {
             execution_failed(format!("the shell process could not be started: {error}"))
         })?;
-        let process_id = child.id().ok_or_else(|| {
-            execution_failed("the shell process reported no identifier after starting".to_owned())
-        })?;
-        let standard_output = take_pipe(child.stdout.take(), "standard output")?;
-        let standard_error = take_pipe(child.stderr.take(), "standard error")?;
+        let standard_output = take_pipe(child.stdout().take(), "standard output")?;
+        let standard_error = take_pipe(child.stderr().take(), "standard error")?;
         Ok(SpawnedProcess {
             child,
-            process_id,
             standard_output,
             standard_error,
         })
@@ -270,7 +265,7 @@ enum DrainResult {
 }
 
 async fn supervise(
-    mut child: Child,
+    mut child: Box<dyn ChildWrapper>,
     termination: watch::Receiver<bool>,
     standard_output_drain: JoinHandle<DrainResult>,
     standard_error_drain: JoinHandle<DrainResult>,
@@ -281,12 +276,12 @@ async fn supervise(
     let mut termination = termination;
     let natural_exit = loop {
         if execution.wants_termination() {
-            kill_process_group(execution.process_id);
+            let _ = child.start_kill();
         }
         let remaining = timeout_deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             execution.note_timed_out();
-            kill_process_group(execution.process_id);
+            let _ = child.start_kill();
             break None;
         }
         tokio::select! {
@@ -350,11 +345,6 @@ fn take_pipe<Reader>(pipe: Option<Reader>, stream_name: &str) -> Result<Reader, 
             "the shell {stream_name} pipe was not captured after spawning"
         ))
     })
-}
-
-fn kill_process_group(process_id: u32) {
-    let process_group = nix::unistd::Pid::from_raw(process_id as i32);
-    let _ = nix::sys::signal::killpg(process_group, nix::sys::signal::Signal::SIGKILL);
 }
 
 fn shell_exit_status(exit_status: ExitStatus) -> ShellExitStatus {

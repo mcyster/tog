@@ -34,6 +34,11 @@ interprets pipes, redirects, variable expansion, and command sequences.
 - Omitted `shell_context_id` always means independent execution, including later.
 - Reserve the optional context parameter. Reject supplied IDs in phase 1.
 - Keep stdin closed in phase 1. Stdin support is deferred to phase 3.
+- Isolate each execution from the controlling terminal. An execution starts as
+  the leader of its own session and process group, so it cannot read or write
+  the user's terminal through `/dev/tty`. All interaction happens through the
+  captured streams. This is implemented; the regression test establishes a real
+  controlling terminal and confirms a spawned command cannot reach it.
 - PTYs remain outside this plan.
 
 Retaining `/bin/sh` is the smallest initial interpreter choice. The owner

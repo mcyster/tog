@@ -556,3 +556,6 @@ async fn unknown_execution_and_stream_identifiers_are_invalid() {
         .expect_err("an unknown stream id should fail");
     assert_eq!(unknown_stream.category(), FailureCategory::InvalidArguments);
 }
+
+#[cfg(target_os = "linux")]
+mod terminal_isolation;
