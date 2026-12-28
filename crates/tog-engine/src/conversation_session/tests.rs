@@ -383,8 +383,7 @@ fn event_type(event: &ConversationEventPayload) -> &'static str {
         ConversationEventPayload::ModelSpecificEvent(_) => "model_specific_event",
         ConversationEventPayload::Automation(_) => "automation",
         ConversationEventPayload::Context(_) => "context",
-        ConversationEventPayload::InstructionSet(_) => "instruction_set",
-        ConversationEventPayload::InstructionUnset(_) => "instruction_unset",
+        ConversationEventPayload::Instructions(_) => "instructions",
         ConversationEventPayload::Tools(_) => "tools",
     }
 }

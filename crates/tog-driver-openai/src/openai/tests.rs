@@ -9,10 +9,10 @@ use serde_json::{Map, Value, json};
 
 use tog_conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
-    ConversationEventPayload, ConversationHistory, ConversationId, Instruction, InstructionId,
-    InstructionUnset, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest,
-    ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart,
-    User, UserContent,
+    ConversationEventPayload, ConversationHistory, ConversationId, Instruction, InstructionSet,
+    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelSource,
+    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart, User,
+    UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
 use tog_tool::{FailureCategory, ToolDefinition, ToolName};
@@ -63,6 +63,15 @@ fn turn_and_request(
         ),
     );
     (user, turn_start, model_request)
+}
+
+fn instruction(source: &str, content: &str) -> Instruction {
+    Instruction::try_new(source.to_owned(), content.to_owned())
+        .expect("the instruction should be valid")
+}
+
+fn instruction_set(instructions: Vec<Instruction>) -> InstructionSet {
+    InstructionSet::try_new(instructions).expect("the instruction set should be valid")
 }
 
 #[test]
@@ -687,42 +696,24 @@ async fn invoke_supplies_the_effective_instructions_to_the_provider() {
     let conversation = ConversationHistory::from_events(vec![
         conversation_event(
             conversation_id,
-            ConversationEventPayload::InstructionSet(
-                Instruction::try_new(
-                    InstructionId::try_new("alpha".to_owned()).expect("the id should be valid"),
-                    "cli".to_owned(),
-                    "First.".to_owned(),
-                )
-                .expect("the instruction should be valid"),
-            ),
+            ConversationEventPayload::Instructions(instruction_set(vec![
+                instruction("cli", "Be concise."),
+                instruction("file:AGENTS.md", "Follow the guidelines."),
+            ])),
         ),
         conversation_event(
             conversation_id,
-            ConversationEventPayload::InstructionSet(
-                Instruction::try_new(
-                    InstructionId::try_new("beta".to_owned()).expect("the id should be valid"),
-                    "cli".to_owned(),
-                    "Second.".to_owned(),
-                )
-                .expect("the instruction should be valid"),
-            ),
+            ConversationEventPayload::Instructions(instruction_set(vec![instruction(
+                "cli",
+                "Be concise.",
+            )])),
         ),
         conversation_event(
             conversation_id,
-            ConversationEventPayload::InstructionUnset(InstructionUnset::new(
-                InstructionId::try_new("alpha".to_owned()).expect("the id should be valid"),
-            )),
-        ),
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::InstructionSet(
-                Instruction::try_new(
-                    InstructionId::try_new("beta".to_owned()).expect("the id should be valid"),
-                    "file:AGENTS.md".to_owned(),
-                    "Revised.".to_owned(),
-                )
-                .expect("the instruction should be valid"),
-            ),
+            ConversationEventPayload::Instructions(instruction_set(vec![instruction(
+                "file:AGENTS.md",
+                "Revised.",
+            )])),
         ),
     ])
     .expect("the conversation should be valid");

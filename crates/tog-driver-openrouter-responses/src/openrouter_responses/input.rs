@@ -78,8 +78,7 @@ pub(super) fn responses_input(events: &[ConversationEvent], current_source: &Mod
             | ConversationEventPayload::ModelResponse(_)
             | ConversationEventPayload::Automation(_)
             | ConversationEventPayload::Context(_)
-            | ConversationEventPayload::InstructionSet(_)
-            | ConversationEventPayload::InstructionUnset(_)
+            | ConversationEventPayload::Instructions(_)
             | ConversationEventPayload::Tools(_) => None,
         })
         .collect::<Vec<_>>();

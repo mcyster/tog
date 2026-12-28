@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use tog_conversation::{
     AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    Instruction, InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent,
+    InstructionSet, InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent,
     InvalidToolRequest, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse,
     ModelSource, ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
 };
@@ -124,7 +124,7 @@ impl ModelDriver for OpenAiModelDriver {
             Value::String(self.source.model().as_str().to_owned()),
         );
         request_body.insert("input".to_owned(), semantic_input(events));
-        if let Some(rendered_instructions) = render_instructions(&input.instructions()) {
+        if let Some(rendered_instructions) = render_instructions(input.instructions()) {
             request_body.insert(
                 "instructions".to_owned(),
                 Value::String(rendered_instructions),
@@ -248,8 +248,7 @@ fn semantic_input(events: &[ConversationEvent]) -> Value {
                 | ConversationEventPayload::ModelSpecificEvent(_)
                 | ConversationEventPayload::Automation(_)
                 | ConversationEventPayload::Context(_)
-                | ConversationEventPayload::InstructionSet(_)
-                | ConversationEventPayload::InstructionUnset(_)
+                | ConversationEventPayload::Instructions(_)
                 | ConversationEventPayload::Tools(_) => None,
             })
             .collect::<Vec<_>>();
@@ -273,7 +272,8 @@ fn provider_schema(schema: &Schema) -> Value {
     schema
 }
 
-fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
+fn render_instructions(instruction_set: Option<&InstructionSet>) -> Option<String> {
+    let instructions = instruction_set?.instructions();
     if instructions.is_empty() {
         return None;
     }

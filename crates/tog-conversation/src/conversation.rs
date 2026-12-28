@@ -7,15 +7,14 @@ mod view;
 
 pub use events::{
     AssistantResponse, Automation, Context, ConversationEvent, ConversationEventId,
-    ConversationEventPayload, ConversationEventPersistence, Instruction, InstructionId,
-    InstructionUnset, InvalidAssistantResponse, InvalidAutomation, InvalidContext,
-    InvalidConversationEvent, InvalidConversationEventId, InvalidInstruction, InvalidInstructionId,
-    InvalidModelData, InvalidModelId, InvalidModelRequest, InvalidModelResponse,
-    InvalidModelSpecificEvent, InvalidProviderId, InvalidToolOutcome, InvalidToolRequest,
-    InvalidTurnOutcome, InvalidUsage, InvalidUser, ModelContinuation, ModelData, ModelEvent,
-    ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent,
-    ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, Usage,
-    User, UserContent,
+    ConversationEventPayload, ConversationEventPersistence, Instruction, InstructionSet,
+    InvalidAssistantResponse, InvalidAutomation, InvalidContext, InvalidConversationEvent,
+    InvalidConversationEventId, InvalidInstruction, InvalidInstructionSet, InvalidModelData,
+    InvalidModelId, InvalidModelRequest, InvalidModelResponse, InvalidModelSpecificEvent,
+    InvalidProviderId, InvalidToolOutcome, InvalidToolRequest, InvalidTurnOutcome, InvalidUsage,
+    InvalidUser, ModelContinuation, ModelData, ModelEvent, ModelId, ModelOutcome, ModelRequest,
+    ModelResponse, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest,
+    ToolResponse, TurnEnd, TurnOutcome, TurnStart, Usage, User, UserContent,
 };
 pub use history::{ConversationHistory, InvalidConversation};
 pub use id::{ConversationId, InvalidConversationId};

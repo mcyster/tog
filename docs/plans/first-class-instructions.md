@@ -1,44 +1,44 @@
 # First-class instructions
 
-Proposal: introduce `Instruction` as a first-class conversation concept with
-`InstructionSet` and `InstructionUnset` events, expose the ordered effective
-instructions through `ConversationView`, and have each model driver translate
-them into its provider's native instruction mechanism.
+Proposal: introduce `Instruction` and `InstructionSet` as first-class
+conversation concepts. An `Instructions(InstructionSet)` event supplies the
+complete, ordered instruction set. `ConversationView::instructions()` exposes
+the most recent set within the view's boundary, and each model driver translates
+it into its provider's native instruction mechanism.
 
-Status: the conversation types, the effective-instructions projection, and
-model-driver translation are implemented. The instruction path — how
-`TOG_INSTRUCTION_PATH` selects the files tog looks in — is implemented in
-`tog-context` by this PR. Loading resolved files into the conversation, and an
+Status: this model is implemented, refined from the earlier identity-based
+design to follow the `Tools(ToolsetDefinition)` pattern. The instruction path —
+how `TOG_INSTRUCTION_PATH` selects the files tog looks in — is implemented in
+`tog-context`. Loading resolved files into the conversation, and an
 instruction-management toolset, remain subsequent PRs.
 
 ## Outcome
 
-An instruction is durable model-visible guidance. It has an identity, a source
-that records where it came from, and content. Setting an instruction appends an
-`InstructionSet` event; unsetting appends an `InstructionUnset` event. The
-effective set is derived by replaying events: an `InstructionSet` for a new
-identity appends an instruction, for an existing identity replaces its value in
-place (preserving position), and an `InstructionUnset` removes the identity.
-All events remain in history.
+An instruction is durable model-visible guidance. It has a source that records
+where it came from, and content. The source is the instruction's only identity.
+An `InstructionSet` is the ordered collection supplied by one `Instructions`
+event. A later event replaces the entire effective set, and an empty set clears
+previously recorded instructions. All events remain in history, so the full
+replacement history is preserved and replayable.
 
-Each model driver renders the ordered effective instructions (bounded by the
-invocation's `input_through` event) into its provider's native system-instruction
-mechanism, preserving order and source.
+Each model driver renders the ordered instructions of the effective set (bounded
+by the invocation's `input_through` event) into its provider's native
+system-instruction mechanism, preserving order and source.
 
 ## Why it matters
 
 The conversation must be self-contained with respect to model-visible state. An
 instruction is such state: it is supplied to the model and must be recorded in
 the conversation so a compatible driver can reconstruct the request. Recording
-instructions as events keeps their lifecycle (set, replace, unset) durable and
+the complete instruction set as an event keeps every replacement durable and
 replayable without a separate mutable store.
 
 ## Scope
 
-In scope: the `Instruction`, `InstructionSet`, and `InstructionUnset`
-conversation types; the ordered effective-instructions projection; driver
-translation into each provider's native mechanism; the instruction path in
-`tog-context`; tests; architecture documentation.
+In scope: the `Instruction`, `InstructionSet`, and `Instructions` event; the
+latest-instruction-set projection on `ConversationView`; driver translation into
+each provider's native mechanism; the instruction path in `tog-context`; tests;
+architecture documentation.
 
 Out of scope (future PRs): loading resolved instruction files into the
 conversation, reconciling them with the effective set, instruction-management
@@ -46,19 +46,16 @@ tools, session changes, and a generic context redesign.
 
 ## Design
 
-`Instruction` has a typed non-empty `InstructionId` (its identity), a `String`
-`source` recording provenance, and `String` `content`. `InstructionSet` events
-carry an `Instruction`; `InstructionUnset` events carry an `InstructionId`.
+`Instruction` has a mandatory non-empty `String` `source` and `String`
+`content`. `InstructionSet` owns an ordered `Vec<Instruction>` and requires
+unique sources. Construction and deserialization enforce both invariants, so an
+`InstructionSet` value is valid by construction.
 
-The effective instructions are derived in event order:
-
-- `InstructionSet` with an identity already present replaces the entry in place.
-- `InstructionSet` with a new identity appends it.
-- `InstructionUnset` removes the identity if present.
-
-`ConversationView::instructions()` returns the ordered effective instructions
-for the view. Model drivers use `TurnInput::instructions()`, which respects the
-invocation's event boundary.
+An `Instructions(InstructionSet)` event supplies the complete immutable set. A
+subsequent event replaces the entire effective set. An empty set explicitly
+clears previous instructions. `ConversationView::instructions()` returns the
+most recent set within the view's boundary, mirroring `tools()`. `TurnInput`
+delegates to the view.
 
 Each provider accepts system guidance as a single string:
 
@@ -67,8 +64,8 @@ Each provider accepts system guidance as a single string:
 - OpenRouter chat completions use a leading `system` message.
 - Gemini Interactions uses the `system_instruction` field.
 
-The driver renders the ordered instructions into that string, labeling each by
-its source so order and source survive translation.
+The driver renders the ordered set into that string, labeling each instruction
+by its source so order and source survive translation.
 
 ## Detail
 

@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use tog_conversation::{
     AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    Instruction, InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent,
+    InstructionSet, InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent,
     InvalidToolRequest, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse,
     ModelSource, ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
 };
@@ -127,8 +127,7 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
-        let instructions = input.instructions();
-        let messages = chat_messages(events, &instructions);
+        let messages = chat_messages(events, input.instructions());
         request_body.insert("messages".to_owned(), messages);
         let provider_tools = input
             .tools()
@@ -213,10 +212,10 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
     }
 }
 
-fn chat_messages(events: &[ConversationEvent], instructions: &[&Instruction]) -> Value {
+fn chat_messages(events: &[ConversationEvent], instruction_set: Option<&InstructionSet>) -> Value {
     let provider_call_ids = provider_tool_call_ids(events);
     let mut messages = Vec::<Value>::new();
-    if let Some(rendered_instructions) = render_instructions(instructions) {
+    if let Some(rendered_instructions) = render_instructions(instruction_set) {
         messages.push(json!({
             "role": "system",
             "content": rendered_instructions,
@@ -300,8 +299,7 @@ fn chat_messages(events: &[ConversationEvent], instructions: &[&Instruction]) ->
             | ConversationEventPayload::ModelSpecificEvent(_)
             | ConversationEventPayload::Automation(_)
             | ConversationEventPayload::Context(_)
-            | ConversationEventPayload::InstructionSet(_)
-            | ConversationEventPayload::InstructionUnset(_)
+            | ConversationEventPayload::Instructions(_)
             | ConversationEventPayload::Tools(_) => None,
         };
         if let Some(content) = content {
@@ -330,7 +328,8 @@ fn provider_schema(schema: &Schema) -> Value {
     schema
 }
 
-fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
+fn render_instructions(instruction_set: Option<&InstructionSet>) -> Option<String> {
+    let instructions = instruction_set?.instructions();
     if instructions.is_empty() {
         return None;
     }

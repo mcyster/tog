@@ -21,9 +21,7 @@ use tog_tool::ToolsetDefinition;
 
 pub use automation::{Automation, InvalidAutomation};
 pub use context::{Context, InvalidContext};
-pub use instruction::{
-    Instruction, InstructionId, InstructionUnset, InvalidInstruction, InvalidInstructionId,
-};
+pub use instruction::{Instruction, InstructionSet, InvalidInstruction, InvalidInstructionSet};
 pub use model::{
     AssistantResponse, InvalidAssistantResponse, InvalidModelData, InvalidModelId,
     InvalidModelRequest, InvalidModelResponse, InvalidModelSpecificEvent, InvalidProviderId,
@@ -74,8 +72,7 @@ pub enum ConversationEventPayload {
     ModelSpecificEvent(ModelSpecificEvent),
     Automation(Automation),
     Context(Context),
-    InstructionSet(Instruction),
-    InstructionUnset(InstructionUnset),
+    Instructions(InstructionSet),
     Tools(ToolsetDefinition),
 }
 
@@ -99,5 +96,4 @@ pub enum InvalidConversationEvent {
     ModelSpecificEvent(InvalidModelSpecificEvent),
     Automation(InvalidAutomation),
     Context(InvalidContext),
-    InstructionSet(InvalidInstruction),
 }

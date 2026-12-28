@@ -8,10 +8,10 @@ use serde_json::json;
 use super::{ConversationEventRecord, FileConversationStore, log};
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload, ConversationId,
-    ConversationStore, ConversationStoreError, Instruction, InstructionId, InstructionUnset,
-    InvalidAppend, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest,
-    ModelResponse, ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd,
-    TurnOutcome, TurnStart, User, UserContent,
+    ConversationStore, ConversationStoreError, Instruction, InstructionSet, InvalidAppend,
+    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
+    ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User,
+    UserContent,
 };
 use tog_tool::{ToolDefinition, ToolName, ToolsetDefinition};
 
@@ -71,31 +71,20 @@ fn tool_definition(name: &str) -> ToolDefinition {
     .expect("the tool definition should be valid")
 }
 
-fn instruction_set_event(
-    conversation_id: ConversationId,
-    id: &str,
-    source: &str,
-    content: &str,
-) -> ConversationEvent {
-    ConversationEvent::new(
-        conversation_id,
-        ConversationEventPayload::InstructionSet(
-            Instruction::try_new(
-                InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
-                source.to_owned(),
-                content.to_owned(),
-            )
-            .expect("the instruction should be valid"),
-        ),
-    )
+fn instruction(source: &str, content: &str) -> Instruction {
+    Instruction::try_new(source.to_owned(), content.to_owned())
+        .expect("the instruction should be valid")
 }
 
-fn instruction_unset_event(conversation_id: ConversationId, id: &str) -> ConversationEvent {
+fn instructions_event(
+    conversation_id: ConversationId,
+    instructions: Vec<Instruction>,
+) -> ConversationEvent {
+    let instruction_set =
+        InstructionSet::try_new(instructions).expect("the instruction set should be valid");
     ConversationEvent::new(
         conversation_id,
-        ConversationEventPayload::InstructionUnset(InstructionUnset::new(
-            InstructionId::try_new(id.to_owned()).expect("the instruction id should be valid"),
-        )),
+        ConversationEventPayload::Instructions(instruction_set),
     )
 }
 
@@ -596,51 +585,65 @@ fn event_store_round_trips_tool_definitions_requests_and_responses() {
 }
 
 #[test]
-fn event_store_round_trips_instruction_lifecycle_and_effective_instructions() {
+fn event_store_round_trips_instruction_history_and_the_latest_set() {
     let store = temporary_store();
     let conversation_id = ConversationId::new();
-    let first = instruction_set_event(conversation_id, "alpha", "cli", "First.");
-    let first_id = first.id();
+    let initial = instructions_event(
+        conversation_id,
+        vec![
+            instruction("cli", "First."),
+            instruction("file:AGENTS.md", "Second."),
+        ],
+    );
+    let initial_id = initial.id();
     store
-        .append(conversation_id, None, vec![first])
-        .expect("the first instruction should persist");
-    let second = instruction_set_event(conversation_id, "beta", "cli", "Second.");
-    let second_id = second.id();
+        .append(conversation_id, None, vec![initial])
+        .expect("the initial set should persist");
+
+    let replacement = instructions_event(conversation_id, vec![instruction("cli", "Revised.")]);
+    let replacement_id = replacement.id();
     store
-        .append(conversation_id, Some(first_id), vec![second])
-        .expect("the second instruction should persist");
-    let unset = instruction_unset_event(conversation_id, "alpha");
-    let unset_id = unset.id();
+        .append(conversation_id, Some(initial_id), vec![replacement])
+        .expect("the replacement set should persist");
+
+    let after_replacement = loaded(&store, conversation_id);
+    let replacement_view = tog_conversation::ConversationView::latest(after_replacement.as_ref());
+    let reconstructed = replacement_view
+        .instructions()
+        .expect("the latest instruction set must be present")
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.content())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reconstructed,
+        vec!["Revised."],
+        "the whole replacement set must survive persistence"
+    );
+
+    let cleared = instructions_event(conversation_id, Vec::new());
     store
-        .append(conversation_id, Some(second_id), vec![unset])
-        .expect("the unset should persist");
-    let replacement = instruction_set_event(conversation_id, "beta", "file:AGENTS.md", "Revised.");
-    store
-        .append(conversation_id, Some(unset_id), vec![replacement])
-        .expect("the replacement should persist");
+        .append(conversation_id, Some(replacement_id), vec![cleared])
+        .expect("the cleared set should persist");
 
     let conversation = loaded(&store, conversation_id);
     assert_eq!(
         conversation.events().len(),
-        4,
+        3,
         "the full instruction history must survive persistence"
     );
     let view = tog_conversation::ConversationView::latest(conversation.as_ref());
-    let effective = view
+    let effective_sources = view
         .instructions()
-        .into_iter()
-        .map(|instruction| {
-            (
-                instruction.id().as_str(),
-                instruction.source(),
-                instruction.content(),
-            )
-        })
+        .expect("the latest instruction set must be present")
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.source())
         .collect::<Vec<_>>();
     assert_eq!(
-        effective,
-        vec![("beta", "file:AGENTS.md", "Revised.")],
-        "the reconstructed effective instructions must reflect the lifecycle"
+        effective_sources,
+        Vec::<&str>::new(),
+        "the latest set must reflect the clearing event"
     );
 }
 

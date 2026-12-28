@@ -9,9 +9,9 @@ use serde_json::{Map, Value};
 use super::{GeminiInteractionsModelDriver, PROVIDER_PAYLOAD_VERSION, THOUGHT_EVENT_TYPE};
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ConversationEventPersistence, ConversationHistory, ConversationId, Instruction, InstructionId,
-    InstructionUnset, ModelId, ModelOutcome, ModelRequest, ModelSource, ModelSpecificEvent,
-    ProviderId, TurnStart, User, UserContent,
+    ConversationEventPersistence, ConversationHistory, ConversationId, Instruction, InstructionSet,
+    ModelId, ModelOutcome, ModelRequest, ModelSource, ModelSpecificEvent, ProviderId, TurnStart,
+    User, UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
 use tog_tool::{ToolDefinition, ToolName};
@@ -31,6 +31,15 @@ pub(super) fn user_event(conversation_id: ConversationId, text: &str) -> Convers
                 .expect("the user event should be valid"),
         ),
     )
+}
+
+fn instruction(source: &str, content: &str) -> Instruction {
+    Instruction::try_new(source.to_owned(), content.to_owned())
+        .expect("the instruction should be valid")
+}
+
+fn instruction_set(instructions: Vec<Instruction>) -> InstructionSet {
+    InstructionSet::try_new(instructions).expect("the instruction set should be valid")
 }
 
 pub(super) fn turn_and_request(
@@ -285,31 +294,21 @@ async fn invoke_supplies_the_effective_instructions_to_the_provider() {
     let conversation = ConversationHistory::from_events(vec![
         conversation_event(
             conversation_id,
-            ConversationEventPayload::InstructionSet(
-                Instruction::try_new(
-                    InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
-                    "cli".to_owned(),
-                    "Be concise.".to_owned(),
-                )
-                .expect("the instruction should be valid"),
-            ),
+            ConversationEventPayload::Instructions(instruction_set(vec![instruction(
+                "cli",
+                "Be concise.",
+            )])),
         ),
         conversation_event(
             conversation_id,
-            ConversationEventPayload::InstructionUnset(InstructionUnset::new(
-                InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
-            )),
+            ConversationEventPayload::Instructions(instruction_set(Vec::new())),
         ),
         conversation_event(
             conversation_id,
-            ConversationEventPayload::InstructionSet(
-                Instruction::try_new(
-                    InstructionId::try_new("style".to_owned()).expect("the id should be valid"),
-                    "cli".to_owned(),
-                    "Be concise.".to_owned(),
-                )
-                .expect("the instruction should be valid"),
-            ),
+            ConversationEventPayload::Instructions(instruction_set(vec![instruction(
+                "cli",
+                "Be concise.",
+            )])),
         ),
     ])
     .expect("the conversation should be valid");
