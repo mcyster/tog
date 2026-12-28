@@ -71,8 +71,7 @@ pub(super) fn interactions_input(
             | ConversationEventPayload::ModelResponse(_)
             | ConversationEventPayload::Automation(_)
             | ConversationEventPayload::Context(_)
-            | ConversationEventPayload::InstructionSet(_)
-            | ConversationEventPayload::InstructionUnset(_)
+            | ConversationEventPayload::Instructions(_)
             | ConversationEventPayload::Tools(_) => None,
         })
         .collect::<Vec<_>>();

@@ -11,7 +11,7 @@ use reqwest::Client;
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
-use tog_conversation::{Instruction, ModelId, ModelOutcome, ModelSource, ProviderId};
+use tog_conversation::{InstructionSet, ModelId, ModelOutcome, ModelSource, ProviderId};
 use tog_model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
 use tog_tool::{FailureCategory, OperationFailure};
 
@@ -50,7 +50,8 @@ impl Display for OpenRouterResponsesError {
 
 impl std::error::Error for OpenRouterResponsesError {}
 
-fn render_instructions(instructions: &[&Instruction]) -> Option<String> {
+fn render_instructions(instruction_set: Option<&InstructionSet>) -> Option<String> {
+    let instructions = instruction_set?.instructions();
     if instructions.is_empty() {
         return None;
     }
@@ -109,7 +110,7 @@ impl ModelDriver for OpenRouterResponsesModelDriver {
             "input".to_owned(),
             input::responses_input(events, &self.source),
         );
-        if let Some(rendered_instructions) = render_instructions(&input.instructions()) {
+        if let Some(rendered_instructions) = render_instructions(input.instructions()) {
             request_body.insert(
                 "instructions".to_owned(),
                 Value::String(rendered_instructions),

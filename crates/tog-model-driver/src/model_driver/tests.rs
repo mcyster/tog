@@ -1,8 +1,7 @@
 use super::{EmptyModelDriverOutputBatch, ModelDriverOutputBatch, TurnInput};
 use tog_conversation::{
     ConversationEvent, ConversationEventId, ConversationEventPayload, ConversationHistory,
-    ConversationId, ConversationViewError, Instruction, InstructionId, InstructionUnset, User,
-    UserContent,
+    ConversationId, ConversationViewError, Instruction, InstructionSet, User, UserContent,
 };
 
 #[test]
@@ -19,47 +18,61 @@ fn turn_input_instructions_respect_the_input_boundary() {
     let conversation_id = ConversationId::new();
     let first = ConversationEvent::new(
         conversation_id,
-        ConversationEventPayload::InstructionSet(
-            Instruction::try_new(
-                InstructionId::try_new("alpha".to_owned()).expect("the id should be valid"),
-                "cli".to_owned(),
-                "First.".to_owned(),
-            )
-            .expect("the instruction should be valid"),
+        ConversationEventPayload::Instructions(
+            InstructionSet::try_new(vec![
+                Instruction::try_new("cli".to_owned(), "First.".to_owned())
+                    .expect("the instruction should be valid"),
+            ])
+            .expect("the instruction set should be valid"),
         ),
     );
     let boundary = first.id();
     let second = ConversationEvent::new(
         conversation_id,
-        ConversationEventPayload::InstructionSet(
-            Instruction::try_new(
-                InstructionId::try_new("beta".to_owned()).expect("the id should be valid"),
-                "cli".to_owned(),
-                "Second.".to_owned(),
-            )
-            .expect("the instruction should be valid"),
+        ConversationEventPayload::Instructions(
+            InstructionSet::try_new(vec![
+                Instruction::try_new("file:AGENTS.md".to_owned(), "Second.".to_owned())
+                    .expect("the instruction should be valid"),
+            ])
+            .expect("the instruction set should be valid"),
         ),
     );
-    let unset = ConversationEvent::new(
-        conversation_id,
-        ConversationEventPayload::InstructionUnset(InstructionUnset::new(
-            InstructionId::try_new("alpha".to_owned()).expect("the id should be valid"),
-        )),
-    );
-    let conversation = ConversationHistory::from_events(vec![first, second, unset])
+    let conversation = ConversationHistory::from_events(vec![first, second])
         .expect("the conversation should be valid");
-    let turn_input = TurnInput::new(&conversation, ConversationEventId::new(), boundary)
-        .expect("the view should resolve");
 
-    let identities = turn_input
+    let bounded = TurnInput::new(&conversation, ConversationEventId::new(), boundary)
+        .expect("the view should resolve");
+    let bounded_sources = bounded
+        .instructions()
+        .expect("an instruction set should be present within the boundary")
         .instructions()
         .iter()
-        .map(|instruction| instruction.id().as_str())
+        .map(|instruction| instruction.source())
         .collect::<Vec<_>>();
     assert_eq!(
-        identities,
-        vec!["alpha"],
+        bounded_sources,
+        vec!["cli"],
         "instructions must not include events beyond the input boundary"
+    );
+
+    let latest_boundary = conversation
+        .events()
+        .last()
+        .expect("the conversation has events")
+        .id();
+    let latest = TurnInput::new(&conversation, ConversationEventId::new(), latest_boundary)
+        .expect("the latest view should resolve");
+    let latest_sources = latest
+        .instructions()
+        .expect("an instruction set should be present")
+        .instructions()
+        .iter()
+        .map(|instruction| instruction.source())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        latest_sources,
+        vec!["file:AGENTS.md"],
+        "the latest instruction set must replace the earlier one"
     );
 }
 

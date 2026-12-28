@@ -49,19 +49,17 @@ outside the conversation; the session is supplied with the corresponding
 typed values that consumers interpret when applicable. Neither a context value
 nor provider-specific display text automatically becomes model input.
 
-`Instructions` record durable model-visible guidance. An `Instruction` carries
-an identity, a mandatory non-empty source recording where it came from, and
-content. Setting an
-instruction appends an `InstructionSet` event; unsetting it appends an
-`InstructionUnset` event carrying the identity. The effective set is derived by
-replaying events in order: an `InstructionSet` for a new identity appends an
-instruction, for an existing identity replaces its value in place (preserving
-position), and an `InstructionUnset` removes the identity. All set and unset
-events remain in history. `ConversationView::instructions()` exposes the
-ordered effective set. Model drivers translate it, bounded by the invocation's
-`input_through` event, into each provider's native system-instruction mechanism,
-preserving order and source. How instructions are discovered or loaded is not
-part of this boundary.
+`Instructions` record durable model-visible guidance. An `Instruction` carries a
+mandatory non-empty `source` recording where it came from, and `content`. The
+source is the instruction's only identity. `InstructionSet` owns the ordered
+collection and requires unique sources. An `Instructions(InstructionSet)` event
+supplies the complete immutable set: a later event replaces the entire effective
+set, and an empty set clears previously recorded instructions. Every event
+remains in history. `ConversationView::instructions()` exposes the most recent
+set within the view's boundary, mirroring `tools()`. Model drivers translate it,
+bounded by the invocation's `input_through` event, into each provider's native
+system-instruction mechanism, preserving order and source. How instructions are
+discovered or loaded is not part of this boundary.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification

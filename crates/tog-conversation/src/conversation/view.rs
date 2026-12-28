@@ -5,7 +5,7 @@ use std::fmt::{Display, Formatter};
 use super::Conversation;
 use crate::conversation::Context;
 use crate::conversation::events::{
-    ConversationEvent, ConversationEventId, ConversationEventPayload, Instruction,
+    ConversationEvent, ConversationEventId, ConversationEventPayload, InstructionSet,
 };
 use tog_tool::ToolsetDefinition;
 
@@ -42,8 +42,8 @@ impl<'a> ConversationView<'a> {
         latest_tools(self.events)
     }
 
-    pub fn instructions(&self) -> Vec<&Instruction> {
-        effective_instructions(self.events)
+    pub fn instructions(&self) -> Option<&InstructionSet> {
+        latest_instructions(self.events)
     }
 
     #[allow(dead_code)]
@@ -65,27 +65,11 @@ fn latest_tools(events: &[ConversationEvent]) -> Option<&ToolsetDefinition> {
     })
 }
 
-fn effective_instructions(events: &[ConversationEvent]) -> Vec<&Instruction> {
-    let mut effective: Vec<&Instruction> = Vec::new();
-    for event in events {
-        match event.payload() {
-            ConversationEventPayload::InstructionSet(instruction) => {
-                if let Some(existing) = effective
-                    .iter_mut()
-                    .find(|existing| existing.id() == instruction.id())
-                {
-                    *existing = instruction;
-                } else {
-                    effective.push(instruction);
-                }
-            }
-            ConversationEventPayload::InstructionUnset(unset) => {
-                effective.retain(|instruction| instruction.id() != unset.id());
-            }
-            _ => {}
-        }
-    }
-    effective
+fn latest_instructions(events: &[ConversationEvent]) -> Option<&InstructionSet> {
+    events.iter().rev().find_map(|event| match event.payload() {
+        ConversationEventPayload::Instructions(instruction_set) => Some(instruction_set),
+        _ => None,
+    })
 }
 
 #[derive(Debug, Eq, PartialEq)]
