@@ -1663,3 +1663,37 @@ fn omitted_instructions_leave_the_effective_set_unchanged() {
         1
     );
 }
+
+#[test]
+fn consecutive_empty_instruction_sets_record_no_instructions_event() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+
+    for content in ["First", "Second"] {
+        session
+            .user_request()
+            .instructions(instruction_set(&[]))
+            .content(UserContent::Text(content.to_owned()))
+            .submit()
+            .expect("the request should be recorded");
+    }
+
+    let events = loaded_events(&directory, conversation_id);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event.payload(), ConversationEventPayload::User(_)))
+            .count(),
+        2
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| !matches!(event.payload(), ConversationEventPayload::Instructions(_)))
+    );
+}

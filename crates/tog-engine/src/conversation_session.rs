@@ -107,7 +107,10 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         let should_record_instructions = match instructions.as_ref() {
             Some(instructions) if self.expected_head.get().is_some() => {
                 let conversation = self.load()?;
-                ConversationView::latest(conversation.as_ref()).instructions() != Some(instructions)
+                match ConversationView::latest(conversation.as_ref()).instructions() {
+                    Some(effective_instructions) => effective_instructions != instructions,
+                    None => !instructions.instructions().is_empty(),
+                }
             }
             Some(instructions) => !instructions.instructions().is_empty(),
             None => false,
