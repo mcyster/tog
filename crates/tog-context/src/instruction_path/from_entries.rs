@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::{InstructionPath, InstructionPathEntry, InvalidInstructionPath};
@@ -7,9 +8,10 @@ const ANCESTORS_DIRECTIVE: &str = "@ancestors/";
 
 impl InstructionPath {
     pub fn try_from_entries(
-        unparsed_entries: &str,
+        unparsed_entries: impl AsRef<OsStr>,
         home_directory: Option<&Path>,
     ) -> Result<Self, InvalidInstructionPath> {
+        let unparsed_entries = unparsed_entries.as_ref();
         if unparsed_entries.is_empty() {
             return Ok(Self {
                 entries: Vec::new(),

@@ -80,14 +80,18 @@ the event declarations in `crates/tog-conversation/src/conversation/events/`.
 The instruction path answers where tog looks for instruction files. It is a
 `tog_context::instruction_path::InstructionPath` value, exposed through
 `Environment::instruction_path()`. It is configuration, not filesystem state:
-it owns the search entries and the user id used to judge ownership, and
-`resolve` turns an ordered set of entries plus a working directory into the
-ordered list of instruction files present and owned.
+it owns the search entries and the optional home directory used to expand
+`$HOME` references, and `resolve` turns an ordered set of entries plus a
+working directory into the ordered list of instruction files present and
+owned.
 
-The path comes from `TOG_INSTRUCTION_PATH`, a platform-native path list parsed
-with `std::env::split_paths()`. Defaults when unset to
-`$HOME/.tog/AGENTS.md:@ancestors/AGENTS.md`; setting it to the empty string
-disables instruction loading entirely. Two entry forms exist:
+The path comes from `TOG_INSTRUCTION_PATH`. Defaults when unset to the home
+instruction file and ancestor `AGENTS.md` files; the default is built from its
+constituent entries with `std::env::join_paths()`, so no hardcoded path-list
+separator appears in the code. Setting the variable to the empty string
+disables instruction loading entirely. Configured values and parsing use
+`std::env::split_paths()`, the platform-native path-list parser. Two entry
+forms exist:
 
 - a literal path, with `$HOME/` expanded when resolving an entry that
   references it; relative literals resolve against the working directory;
@@ -103,7 +107,10 @@ judged against the effective user id of the executing process, read through
 ignored like a missing one. Ancestor traversal stops at the first unowned
 directory. Platform-specific ownership mechanics live in a private module so
 Windows can later implement its own ownership semantics without changing the
-public contract.
+public contract. Resolution takes an injected ownership lookup through a
+`pub(super)` method so the policy (traversal bound, ignoring unowned files)
+is tested deterministically without privileges or /etc/passwd; the public
+`resolve` supplies the process-based lookup.
 
 Loading the resolved files into the conversation, and reconciling that set
 against `ConversationView::instructions()` (distinguishing automatically

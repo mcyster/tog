@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use super::Environment;
 use crate::instruction_path::InstructionPath;
 
-const DEFAULT_INSTRUCTION_PATH: &str = "$HOME/.tog/AGENTS.md:@ancestors/AGENTS.md";
+const DEFAULT_INSTRUCTION_PATH_ENTRIES: [&str; 2] =
+    ["$HOME/.tog/AGENTS.md", "@ancestors/AGENTS.md"];
 
 impl Environment {
     pub fn try_from_process() -> io::Result<Self> {
@@ -49,11 +50,23 @@ pub(super) fn instruction_path_from_config(
     home_directory: Option<&Path>,
     configured_entries: Option<&str>,
 ) -> io::Result<InstructionPath> {
-    let unparsed_entries = match (configured_entries, home_directory) {
-        (Some(unparsed_entries), _) => unparsed_entries,
-        (None, Some(_)) => DEFAULT_INSTRUCTION_PATH,
-        (None, None) => "",
-    };
+    match (configured_entries, home_directory) {
+        (Some(unparsed_entries), _) => parse_instruction_path(unparsed_entries, home_directory),
+        (None, Some(_)) => default_instruction_path(home_directory),
+        (None, None) => parse_instruction_path("", home_directory),
+    }
+}
+
+fn default_instruction_path(home_directory: Option<&Path>) -> io::Result<InstructionPath> {
+    let joined_entries = env::join_paths(DEFAULT_INSTRUCTION_PATH_ENTRIES)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    parse_instruction_path(joined_entries, home_directory)
+}
+
+fn parse_instruction_path(
+    unparsed_entries: impl AsRef<std::ffi::OsStr>,
+    home_directory: Option<&Path>,
+) -> io::Result<InstructionPath> {
     InstructionPath::try_from_entries(unparsed_entries, home_directory)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }

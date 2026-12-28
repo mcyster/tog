@@ -24,6 +24,13 @@ fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).expect("the path should canonicalize")
 }
 
+fn joined_entries(entries: &[&str]) -> String {
+    std::env::join_paths(entries)
+        .expect("the test entries should join")
+        .into_string()
+        .expect("the joined entries should be valid UTF-8")
+}
+
 #[test]
 fn the_default_instruction_path_uses_the_home_directory_and_ancestors() {
     let home_directory = unique_home_directory();
@@ -50,9 +57,9 @@ fn the_default_instruction_path_uses_the_home_directory_and_ancestors() {
 fn an_explicit_instruction_path_overrides_the_default() {
     let home_directory = unique_home_directory();
     write_file(&home_directory.join("personal.md"), "content");
-    let configured = "$HOME/personal.md:@ancestors/CLAUDE.md";
+    let configured = joined_entries(&["$HOME/personal.md", "@ancestors/CLAUDE.md"]);
 
-    let instruction_path = instruction_path_from_config(Some(&home_directory), Some(configured))
+    let instruction_path = instruction_path_from_config(Some(&home_directory), Some(&configured))
         .expect("the configured instruction path should parse");
     let resolved = instruction_path
         .resolve(&home_directory)
