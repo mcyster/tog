@@ -2,9 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{
-    InstructionPath, InstructionPathEntry, InstructionPathError, InvalidInstructionPath, user_id_of,
-};
+use super::ownership::is_owned_by_current_user;
+use super::{InstructionPath, InstructionPathError, InvalidInstructionPath};
 
 static NEXT_DIRECTORY: AtomicUsize = AtomicUsize::new(0);
 
@@ -26,10 +25,6 @@ fn write_file(path: &Path, content: &str) {
 
 fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).expect("the path should canonicalize")
-}
-
-fn unowned_user_id(home_directory: &Path) -> u32 {
-    user_id_of(home_directory).expect("the home should be readable") ^ u32::MAX
 }
 
 #[test]
@@ -56,6 +51,18 @@ fn a_home_literal_resolves_to_the_file_in_the_home_directory() {
         .resolve(&working_directory)
         .expect("resolution should succeed");
     assert_eq!(resolved, vec![canonical(&personal_instructions)]);
+}
+
+#[test]
+fn a_home_literal_without_a_home_directory_is_an_error() {
+    let working_directory = unique_directory();
+    let instruction_path = InstructionPath::try_from_entries("$HOME/personal.md", None)
+        .expect("parsing should not require a home directory");
+    let resolved = instruction_path.resolve(&working_directory);
+    assert!(matches!(
+        resolved,
+        Err(InstructionPathError::HomeDirectoryUnavailable)
+    ));
 }
 
 #[test]
@@ -95,9 +102,9 @@ fn ancestors_expand_from_the_outermost_owned_directory_through_the_working_direc
     let outermost = home_directory.join("outermost");
     let middle = outermost.join("middle");
     let working_directory = middle.join("working");
+    fs::create_dir_all(&working_directory).expect("the working directory should be creatable");
     write_file(&outermost.join("AGENTS.md"), "content");
     write_file(&middle.join("AGENTS.md"), "content");
-    fs::create_dir_all(&working_directory).expect("the working directory should be creatable");
     let instruction_path =
         InstructionPath::try_from_entries("@ancestors/AGENTS.md", Some(&home_directory))
             .expect("the entries should parse");
@@ -114,38 +121,75 @@ fn ancestors_expand_from_the_outermost_owned_directory_through_the_working_direc
 }
 
 #[test]
-fn ancestors_stop_at_the_first_directory_not_owned_by_the_user() {
-    let home_directory = unique_directory();
-    let working_directory = home_directory.join("project");
-    write_file(&working_directory.join("AGENTS.md"), "content");
-    let instruction_path = InstructionPath {
-        entries: vec![InstructionPathEntry::Ancestors {
-            file_name: "AGENTS.md".to_owned(),
-        }],
-        owned_user_id: unowned_user_id(&home_directory),
-    };
-    let resolved = instruction_path
-        .resolve(&working_directory)
-        .expect("resolution should succeed");
-    assert!(resolved.is_empty());
+fn files_owned_by_the_current_user_are_owned() {
+    let owned_file = unique_directory().join("owned.md");
+    write_file(&owned_file, "content");
+    let owned = is_owned_by_current_user(&owned_file).expect("ownership should be readable");
+    assert!(owned);
 }
 
+#[cfg(unix)]
 #[test]
-fn an_existing_file_not_owned_by_the_user_is_an_error() {
+fn existing_files_not_owned_by_the_current_user_are_ignored() {
     let home_directory = unique_directory();
     let owned_file = home_directory.join("owned.md");
     write_file(&owned_file, "content");
-    let instruction_path = InstructionPath {
-        entries: vec![InstructionPathEntry::Literal(owned_file.clone())],
-        owned_user_id: unowned_user_id(&home_directory),
+
+    let unowned_file = home_directory.join("unowned.md");
+    write_file(&unowned_file, "content");
+    let different_user_id = rustix::process::geteuid().as_raw() ^ 1;
+    let chowned = std::os::unix::fs::chown(&unowned_file, Some(different_user_id), None).is_ok()
+        && !is_owned_by_current_user(&unowned_file).unwrap_or(true);
+
+    let system_file = PathBuf::from("/etc/passwd");
+    let uses_system_file = !chowned
+        && system_file.is_file()
+        && !is_owned_by_current_user(&system_file).unwrap_or(true);
+    if !chowned && !uses_system_file {
+        return;
+    }
+
+    let entry = if chowned {
+        unowned_file.display().to_string()
+    } else {
+        system_file.display().to_string()
     };
+    let instruction_path = InstructionPath::try_from_entries(
+        &format!("{entry}:{}", owned_file.display()),
+        Some(&home_directory),
+    )
+    .expect("the entries should parse");
     let resolved = instruction_path
         .resolve(&home_directory)
-        .expect_err("an unowned file should fail");
-    assert!(matches!(
+        .expect("resolution should succeed");
+    assert_eq!(resolved, vec![canonical(&owned_file)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn ancestor_traversal_stops_at_the_first_directory_not_owned_by_the_current_user() {
+    let home_directory = unique_directory();
+    let unowned_directory = home_directory.join("unowned-level");
+    let working_directory = unowned_directory.join("working");
+    write_file(&working_directory.join("AGENTS.md"), "content");
+    write_file(&unowned_directory.join("AGENTS.md"), "content");
+    let different_user_id = rustix::process::geteuid().as_raw() ^ 1;
+    let chowned = std::os::unix::fs::chown(&unowned_directory, Some(different_user_id), None)
+        .is_ok()
+        && !is_owned_by_current_user(&unowned_directory).unwrap_or(true);
+    if !chowned {
+        return;
+    }
+    let instruction_path =
+        InstructionPath::try_from_entries("@ancestors/AGENTS.md", Some(&home_directory))
+            .expect("the entries should parse");
+    let resolved = instruction_path
+        .resolve(&working_directory)
+        .expect("resolution should succeed");
+    assert_eq!(
         resolved,
-        InstructionPathError::UnownedInstructionFile(path) if path == canonical(&owned_file)
-    ));
+        vec![canonical(&working_directory.join("AGENTS.md"))]
+    );
 }
 
 #[test]
@@ -179,21 +223,13 @@ fn a_missing_working_directory_is_an_error() {
 }
 
 #[test]
-fn entries_require_a_home_directory_unless_empty() {
-    assert!(matches!(
-        InstructionPath::try_from_entries("AGENTS.md", None),
-        Err(InvalidInstructionPath::HomeDirectoryRequired)
-    ));
-    assert!(InstructionPath::try_from_entries("", None).is_ok());
-}
-
-#[test]
-fn an_unreadable_home_directory_is_an_error() {
-    let missing_home_directory = unique_directory().join("missing-home");
-    assert!(matches!(
-        InstructionPath::try_from_entries("AGENTS.md", Some(&missing_home_directory)),
-        Err(InvalidInstructionPath::HomeDirectoryUnavailable(_))
-    ));
+fn entries_parse_without_a_home_directory() {
+    let instruction_path =
+        InstructionPath::try_from_entries("AGENTS.md", None).expect("the entries should parse");
+    let resolved = instruction_path
+        .resolve(&unique_directory())
+        .expect("resolution should succeed");
+    assert!(resolved.is_empty());
 }
 
 #[test]

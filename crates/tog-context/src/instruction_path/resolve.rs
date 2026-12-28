@@ -2,7 +2,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::{InstructionPath, InstructionPathEntry, InstructionPathError, user_id_of};
+use super::ownership::is_owned_by_current_user;
+use super::{InstructionPath, InstructionPathEntry, InstructionPathError};
+
+const HOME_VARIABLE: &str = "$HOME/";
 
 impl InstructionPath {
     pub fn resolve(&self, working_directory: &Path) -> Result<Vec<PathBuf>, InstructionPathError> {
@@ -11,74 +14,79 @@ impl InstructionPath {
         }
         let canonical_working_directory = fs::canonicalize(working_directory)
             .map_err(InstructionPathError::WorkingDirectoryUnavailable)?;
-        let ancestor_directories =
-            owned_ancestor_directories(&canonical_working_directory, self.owned_user_id);
+        let ancestor_directories = owned_ancestor_directories(&canonical_working_directory);
         let mut resolved: Vec<PathBuf> = Vec::new();
         for entry in &self.entries {
             match entry {
                 InstructionPathEntry::Literal(literal) => {
-                    let candidate = absolute_candidate(literal, &canonical_working_directory);
-                    push_if_existing_owned(candidate, self.owned_user_id, &mut resolved)?;
+                    let candidate = self.expand_literal(literal, &canonical_working_directory)?;
+                    push_if_existing_owned(candidate, &mut resolved)?;
                 }
                 InstructionPathEntry::Ancestors { file_name } => {
                     for directory in &ancestor_directories {
                         let candidate = directory.join(file_name);
-                        push_if_existing_owned(candidate, self.owned_user_id, &mut resolved)?;
+                        push_if_existing_owned(candidate, &mut resolved)?;
                     }
                 }
             }
         }
         Ok(resolved)
     }
+
+    fn expand_literal(
+        &self,
+        literal: &Path,
+        working_directory: &Path,
+    ) -> Result<PathBuf, InstructionPathError> {
+        if let Some(relative_path) = literal.to_str().and_then(|s| s.strip_prefix(HOME_VARIABLE)) {
+            let home_directory = self
+                .home_directory
+                .as_deref()
+                .ok_or(InstructionPathError::HomeDirectoryUnavailable)?;
+            return Ok(home_directory.join(relative_path));
+        }
+        if literal.is_absolute() {
+            Ok(literal.to_path_buf())
+        } else {
+            Ok(working_directory.join(literal))
+        }
+    }
 }
 
-fn absolute_candidate(literal: &Path, working_directory: &Path) -> PathBuf {
-    if literal.is_absolute() {
-        literal.to_path_buf()
-    } else {
-        working_directory.join(literal)
+fn owned_ancestor_directories(working_directory: &Path) -> Vec<PathBuf> {
+    let mut owned_directories: Vec<PathBuf> = Vec::new();
+    for ancestor in working_directory.ancestors() {
+        match is_owned_by_current_user(ancestor) {
+            Ok(true) => owned_directories.push(ancestor.to_path_buf()),
+            _ => break,
+        }
     }
+    owned_directories.reverse();
+    owned_directories
 }
 
 fn push_if_existing_owned(
     candidate: PathBuf,
-    owned_user_id: u32,
     resolved: &mut Vec<PathBuf>,
 ) -> Result<(), InstructionPathError> {
     match fs::canonicalize(&candidate) {
-        Ok(canonical_path) => {
-            let owner_user_id = user_id_of(&canonical_path).map_err(|source| {
-                InstructionPathError::UnreadableInstructionFile {
-                    path: canonical_path.clone(),
-                    source,
+        Ok(canonical_path) => match is_owned_by_current_user(&canonical_path) {
+            Ok(true) => {
+                if !resolved.contains(&canonical_path) {
+                    resolved.push(canonical_path);
                 }
-            })?;
-            if owner_user_id != owned_user_id {
-                return Err(InstructionPathError::UnownedInstructionFile(canonical_path));
+                Ok(())
             }
-            if !resolved.contains(&canonical_path) {
-                resolved.push(canonical_path);
-            }
-            Ok(())
-        }
+            Ok(false) => Ok(()),
+            Err(source) => Err(InstructionPathError::UnreadableInstructionFile {
+                path: canonical_path,
+                source,
+            }),
+        },
         Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(InstructionPathError::UnreadableInstructionFile {
             path: candidate,
             source,
         }),
     }
-}
-
-fn owned_ancestor_directories(working_directory: &Path, owned_user_id: u32) -> Vec<PathBuf> {
-    let mut owned_directories: Vec<PathBuf> = Vec::new();
-    for ancestor in working_directory.ancestors() {
-        match user_id_of(ancestor) {
-            Ok(owner_user_id) if owner_user_id == owned_user_id => {
-                owned_directories.push(ancestor.to_path_buf());
-            }
-            _ => break,
-        }
-    }
-    owned_directories.reverse();
-    owned_directories
 }

@@ -1,10 +1,9 @@
+use std::env;
 use std::path::{Path, PathBuf};
 
-use super::{InstructionPath, InstructionPathEntry, InvalidInstructionPath, user_id_of};
+use super::{InstructionPath, InstructionPathEntry, InvalidInstructionPath};
 
-const ENTRY_SEPARATOR: char = ':';
 const ANCESTORS_DIRECTIVE: &str = "@ancestors/";
-const HOME_VARIABLE: &str = "$HOME/";
 
 impl InstructionPath {
     pub fn try_from_entries(
@@ -14,55 +13,40 @@ impl InstructionPath {
         if unparsed_entries.is_empty() {
             return Ok(Self {
                 entries: Vec::new(),
-                owned_user_id: 0,
+                home_directory: home_directory.map(Path::to_path_buf),
             });
         }
-        let home_directory = home_directory.ok_or(InvalidInstructionPath::HomeDirectoryRequired)?;
-        let owned_user_id =
-            user_id_of(home_directory).map_err(InvalidInstructionPath::HomeDirectoryUnavailable)?;
-        let entries = unparsed_entries
-            .split(ENTRY_SEPARATOR)
-            .map(|unparsed_entry| parse_entry(unparsed_entry.trim(), home_directory))
+        let entries = env::split_paths(unparsed_entries)
+            .map(parse_entry)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             entries,
-            owned_user_id,
+            home_directory: home_directory.map(Path::to_path_buf),
         })
     }
 }
 
-fn parse_entry(
-    unparsed_entry: &str,
-    home_directory: &Path,
-) -> Result<InstructionPathEntry, InvalidInstructionPath> {
-    if unparsed_entry.is_empty() {
+fn parse_entry(unparsed_entry: PathBuf) -> Result<InstructionPathEntry, InvalidInstructionPath> {
+    if unparsed_entry.as_os_str().is_empty() {
         return Err(InvalidInstructionPath::EmptyEntry);
     }
-    if unparsed_entry == "@ancestors" {
-        return Err(InvalidInstructionPath::AncestorFileNameMissing);
-    }
-    if let Some(file_name) = unparsed_entry.strip_prefix(ANCESTORS_DIRECTIVE) {
-        if file_name.is_empty() {
+    if let Some(unparsed_entry) = unparsed_entry.to_str() {
+        if unparsed_entry == "@ancestors" {
             return Err(InvalidInstructionPath::AncestorFileNameMissing);
         }
-        return Ok(InstructionPathEntry::Ancestors {
-            file_name: file_name.to_owned(),
-        });
+        if let Some(file_name) = unparsed_entry.strip_prefix(ANCESTORS_DIRECTIVE) {
+            if file_name.is_empty() {
+                return Err(InvalidInstructionPath::AncestorFileNameMissing);
+            }
+            return Ok(InstructionPathEntry::Ancestors {
+                file_name: file_name.to_owned(),
+            });
+        }
+        if unparsed_entry.starts_with('@') {
+            return Err(InvalidInstructionPath::UnknownDirective(
+                unparsed_entry.to_owned(),
+            ));
+        }
     }
-    if unparsed_entry.starts_with('@') {
-        return Err(InvalidInstructionPath::UnknownDirective(
-            unparsed_entry.to_owned(),
-        ));
-    }
-    Ok(InstructionPathEntry::Literal(expand_home_reference(
-        unparsed_entry,
-        home_directory,
-    )))
-}
-
-fn expand_home_reference(unparsed_path: &str, home_directory: &Path) -> PathBuf {
-    if let Some(relative_path) = unparsed_path.strip_prefix(HOME_VARIABLE) {
-        return home_directory.join(relative_path);
-    }
-    PathBuf::from(unparsed_path)
+    Ok(InstructionPathEntry::Literal(unparsed_entry))
 }

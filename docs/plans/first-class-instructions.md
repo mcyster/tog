@@ -84,27 +84,26 @@ it owns the search entries and the user id used to judge ownership, and
 `resolve` turns an ordered set of entries plus a working directory into the
 ordered list of instruction files present and owned.
 
-The path comes from `TOG_INSTRUCTION_PATH`, a colon-separated list of entries.
-Defaults when unset to `$HOME/.tog/AGENTS.md:@ancestors/AGENTS.md`; setting it
-to the empty string disables instruction loading entirely. Two entry forms
-exist:
+The path comes from `TOG_INSTRUCTION_PATH`, a platform-native path list parsed
+with `std::env::split_paths()`. Defaults when unset to
+`$HOME/.tog/AGENTS.md:@ancestors/AGENTS.md`; setting it to the empty string
+disables instruction loading entirely. Two entry forms exist:
 
-- a literal path, with `$HOME/` expanded to the home directory; relative
-  literals resolve against the working directory;
+- a literal path, with `$HOME/` expanded when resolving an entry that
+  references it; relative literals resolve against the working directory;
 - `@ancestors/<file>`, which expands from the outermost continuously owned
   ancestor of the working directory through the working directory inclusive,
   so each ancestor directory is checked for the named file.
 
 Resolution semantics: process entries in declaration order; require each
 existing file to be owned by the user; ignore missing files; remove duplicates
-preserving order. No Git or language-specific knowledge is used. A file found
-in an owned directory but not owned by the user is an error.
-
-Ownership is judged against the user id of the home directory: a file or
-directory is owned when its owner id matches. This uses `MetadataExt::uid()`
-on Unix, so no process-uid lookup is needed. The empty path (disabling) needs
-no home directory; non-empty entries require one, since they must identify
-the owning user.
+preserving order. No Git or language-specific knowledge is used. Ownership is
+judged against the effective user id of the executing process, read through
+`rustix::process::geteuid()`, and an existing file the user does not own is
+ignored like a missing one. Ancestor traversal stops at the first unowned
+directory. Platform-specific ownership mechanics live in a private module so
+Windows can later implement its own ownership semantics without changing the
+public contract.
 
 Loading the resolved files into the conversation, and reconciling that set
 against `ConversationView::instructions()` (distinguishing automatically

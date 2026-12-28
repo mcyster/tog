@@ -89,8 +89,12 @@ fn without_a_home_directory_the_default_is_disabled() {
 }
 
 #[test]
-fn a_configured_path_requires_a_home_directory() {
-    let error = instruction_path_from_config(None, Some("$HOME/personal.md"))
-        .expect_err("entries require a home directory");
-    assert!(matches!(error.kind(), std::io::ErrorKind::InvalidData));
+fn a_configured_path_referencing_home_requires_a_home_directory_at_resolution() {
+    let instruction_path = instruction_path_from_config(None, Some("$HOME/personal.md"))
+        .expect("parsing should not require a home directory");
+    let resolved = instruction_path.resolve(std::path::Path::new("/"));
+    assert!(matches!(
+        resolved,
+        Err(crate::instruction_path::InstructionPathError::HomeDirectoryUnavailable)
+    ));
 }
