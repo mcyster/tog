@@ -12,7 +12,7 @@ use prompt::UserPrompt;
 use tog_context::environment::Environment;
 use tog_conversation::{
     Asset, AssetStore, ConversationEvent, ConversationEventPayload, ConversationId,
-    ConversationStore, MimeType, ModelId, TurnOutcome, UserContent,
+    ConversationStore, Instruction, InstructionSet, MimeType, ModelId, TurnOutcome, UserContent,
 };
 use tog_driver_gemini_interactions::GeminiInteractionsModelDriver;
 use tog_driver_openai::OpenAiModelDriver;
@@ -108,6 +108,7 @@ impl CommandLine {
                         Box::new(GeminiInteractionsModelDriver::from_environment(model)?)
                     }
                 };
+                let instructions = load_instructions(&environment)?;
                 let toolset: Box<dyn Toolset> = Box::new(ShellToolset::new_toolset()?);
                 let conversation_session = match address_conversation {
                     Some(conversation_id) => ConversationSession::open(
@@ -119,7 +120,10 @@ impl CommandLine {
                     None => ConversationSession::create(event_store, model_driver, toolset),
                 };
                 conversation_session
-                    .add_user_request(vec![UserContent::Text(user_prompt.text().to_owned())])?;
+                    .user_request()
+                    .instructions(instructions)
+                    .content(UserContent::Text(user_prompt.text().to_owned()))
+                    .submit()?;
                 if let Some(session_key) = session_key {
                     let session_store = FileSessionStore::new(data_directory)?;
                     let session = Session::selecting(conversation_session.id());
@@ -224,6 +228,29 @@ pub(crate) enum CommandOutcome {
     ConversationResumed,
     AssetAdded,
     AssetsListed,
+}
+
+fn load_instructions(environment: &Environment) -> ConversationSessionResult<InstructionSet> {
+    let working_directory = std::env::current_dir()?;
+    let instruction_files = environment.instruction_path().load(&working_directory)?;
+    let instructions = instruction_files
+        .into_iter()
+        .map(|file| {
+            let source = file.path().to_str().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "instruction file path {} is not valid UTF-8",
+                        file.path().display()
+                    ),
+                )
+            })?;
+            Instruction::try_new(source.to_owned(), file.content().to_owned())
+                .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    InstructionSet::try_new(instructions)
+        .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })
 }
 
 fn write_conversation_log(

@@ -82,24 +82,58 @@ fn push_if_existing_owned(
     is_owned: &dyn Fn(&Path) -> io::Result<bool>,
     resolved: &mut Vec<PathBuf>,
 ) -> Result<(), InstructionPathError> {
-    match fs::canonicalize(&candidate) {
-        Ok(canonical_path) => match is_owned(&canonical_path) {
-            Ok(true) => {
-                if !resolved.contains(&canonical_path) {
-                    resolved.push(canonical_path);
-                }
-                Ok(())
-            }
-            Ok(false) => Ok(()),
-            Err(source) => Err(InstructionPathError::UnreadableInstructionFile {
-                path: canonical_path,
+    let candidate_metadata = match fs::symlink_metadata(&candidate) {
+        Ok(metadata) if metadata.file_type().is_symlink() => return Ok(()),
+        Ok(metadata) => metadata,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            return Err(InstructionPathError::UnreadableInstructionFile {
+                path: candidate,
                 source,
-            }),
-        },
+            });
+        }
+    };
+    match fs::canonicalize(&candidate) {
+        Ok(canonical_path) => {
+            let canonical_metadata = fs::metadata(&canonical_path).map_err(|source| {
+                InstructionPathError::UnreadableInstructionFile {
+                    path: canonical_path.clone(),
+                    source,
+                }
+            })?;
+            if !same_file(&candidate_metadata, &canonical_metadata) {
+                return Ok(());
+            }
+            match is_owned(&canonical_path) {
+                Ok(true) => {
+                    if !resolved.contains(&canonical_path) {
+                        resolved.push(canonical_path);
+                    }
+                    Ok(())
+                }
+                Ok(false) => Ok(()),
+                Err(source) => Err(InstructionPathError::UnreadableInstructionFile {
+                    path: canonical_path,
+                    source,
+                }),
+            }
+        }
         Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(InstructionPathError::UnreadableInstructionFile {
             path: candidate,
             source,
         }),
     }
+}
+
+#[cfg(unix)]
+fn same_file(first: &fs::Metadata, second: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    first.dev() == second.dev() && first.ino() == second.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_first: &fs::Metadata, _second: &fs::Metadata) -> bool {
+    true
 }

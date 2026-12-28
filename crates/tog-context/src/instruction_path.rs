@@ -4,10 +4,27 @@ use std::io;
 use std::path::PathBuf;
 
 mod from_entries;
+mod load;
 mod ownership;
 mod resolve;
 #[cfg(test)]
 mod tests;
+
+#[derive(Debug)]
+pub struct InstructionFile {
+    path: PathBuf,
+    content: String,
+}
+
+impl InstructionFile {
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    pub fn content(&self) -> &str {
+        &self.content
+    }
+}
 
 #[derive(Debug)]
 pub struct InstructionPath {
@@ -49,6 +66,7 @@ pub enum InstructionPathError {
     WorkingDirectoryUnavailable(io::Error),
     HomeDirectoryUnavailable,
     UnreadableInstructionFile { path: PathBuf, source: io::Error },
+    InstructionFileLoad { path: PathBuf, source: io::Error },
 }
 
 impl Display for InstructionPathError {
@@ -70,6 +88,13 @@ impl Display for InstructionPathError {
                     path.display()
                 )
             }
+            Self::InstructionFileLoad { path, source } => {
+                write!(
+                    formatter,
+                    "instruction file {} could not be loaded: {source}",
+                    path.display()
+                )
+            }
         }
     }
 }
@@ -78,7 +103,8 @@ impl Error for InstructionPathError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::WorkingDirectoryUnavailable(source) => Some(source),
-            Self::UnreadableInstructionFile { source, .. } => Some(source),
+            Self::UnreadableInstructionFile { source, .. }
+            | Self::InstructionFileLoad { source, .. } => Some(source),
             Self::HomeDirectoryUnavailable => None,
         }
     }

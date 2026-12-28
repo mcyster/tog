@@ -88,6 +88,13 @@ boot identifier, and session leader's start time so recycled identifiers are
 treated as new sessions. Introducing another surface requires implementing
 `SessionKey` in that surface without changing `tog-session` or any store.
 
+Local configuration owns filesystem discovery and loading for instruction files.
+The CLI selects the complete ordered `InstructionSet` applicable to each
+invocation. The engine reconciles a supplied set with the conversation and
+atomically records any required `Instructions` event before the `User` event.
+The conversation alone defines replacement and historical interpretation. The
+engine has no filesystem or discovery-policy dependency.
+
 The CLI selects a driver and local storage. It derives a `UnixSessionKey` from
 the current process, reads that session's current conversation selection, and
 asks the engine to open the selected conversation or create a new one. Once a
