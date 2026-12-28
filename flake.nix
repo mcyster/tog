@@ -27,6 +27,7 @@
           ];
 
           shellHook = ''
+            export TOG_HOME="$PWD"
             export PATH="$PWD/target/release:$PATH"
           '';
         };

@@ -166,6 +166,11 @@ The binary is written to `target/release/tog`. Inside the development environmen
 tog "Explain ownership in Rust"
 ```
 
+The development environment also sets `TOG_HOME` to the checkout root. The
+`tog-update` helper in `scripts/` uses it to copy the built binary from
+`$TOG_HOME/target/release/tog` into `~/scripts`. When `TOG_HOME` is unset, the
+helper derives it from its own location in `$TOG_HOME/scripts`.
+
 Outside the development environment, place the binary in a directory on your `PATH`.
 
 ## Data
