@@ -254,3 +254,53 @@ fn malformed_ancestor_and_unknown_directives_are_rejected() {
         Err(InvalidInstructionPath::UnknownDirective(_))
     ));
 }
+
+#[test]
+fn loading_reads_discovered_files_in_resolution_order() {
+    let directory = unique_directory();
+    let first = directory.join("first.md");
+    let second = directory.join("second.md");
+    write_file(&first, "First instructions.");
+    write_file(&second, "Second instructions.");
+    let instruction_path =
+        InstructionPath::try_from_entries(joined_entries(&["second.md", "first.md"]), None)
+            .expect("the entries should parse");
+
+    let loaded = instruction_path
+        .load(&directory)
+        .expect("the instruction files should load");
+
+    let canonical_second = canonical(&second);
+    let canonical_first = canonical(&first);
+    assert_eq!(
+        loaded
+            .iter()
+            .map(|file| (file.path(), file.content()))
+            .collect::<Vec<_>>(),
+        [
+            (canonical_second.as_path(), "Second instructions."),
+            (canonical_first.as_path(), "First instructions."),
+        ]
+    );
+}
+
+#[test]
+fn a_loading_failure_returns_no_partial_collection() {
+    let directory = unique_directory();
+    write_file(&directory.join("valid.md"), "Valid instructions.");
+    fs::write(directory.join("invalid.md"), [0xff])
+        .expect("the invalid instruction file should be writable");
+    let instruction_path =
+        InstructionPath::try_from_entries(joined_entries(&["valid.md", "invalid.md"]), None)
+            .expect("the entries should parse");
+
+    let error = instruction_path
+        .load(&directory)
+        .expect_err("invalid UTF-8 should prevent loading the collection");
+
+    assert!(matches!(
+        error,
+        InstructionPathError::InstructionFileLoad { path, .. }
+            if path == canonical(&directory.join("invalid.md"))
+    ));
+}

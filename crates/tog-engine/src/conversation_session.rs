@@ -8,8 +8,8 @@ use futures_util::StreamExt;
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
     ConversationEventPersistence, ConversationId, ConversationStore, ConversationView,
-    ModelContinuation, ModelOutcome, ModelRequest, ModelResponse, ToolOutcome, ToolRequest,
-    ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
+    InstructionSet, ModelContinuation, ModelOutcome, ModelRequest, ModelResponse, ToolOutcome,
+    ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, TurnInput};
 use tog_tool::{FailureCategory, OperationFailure, Toolset};
@@ -29,6 +29,57 @@ pub struct ConversationSession<Store: ConversationStore> {
     model_driver: Box<dyn ModelDriver>,
     toolset: Box<dyn Toolset>,
     expected_head: Cell<Option<ConversationEventId>>,
+}
+
+pub struct UserRequestBuilder<'session, Store: ConversationStore> {
+    session: &'session ConversationSession<Store>,
+    instructions: Option<InstructionSet>,
+    content: Vec<UserContent>,
+}
+
+impl<Store: ConversationStore> UserRequestBuilder<'_, Store> {
+    pub fn instructions(mut self, instructions: InstructionSet) -> Self {
+        self.instructions = Some(instructions);
+        self
+    }
+
+    pub fn content(mut self, content: UserContent) -> Self {
+        self.content.push(content);
+        self
+    }
+
+    pub fn submit(self) -> ConversationSessionResult<ConversationEventId> {
+        let user = User::new(self.content).map_err(Box::new)?;
+        let mut events = Vec::new();
+        if let Some(instructions) = self.instructions {
+            let effective_instructions = match self.session.expected_head.get() {
+                Some(_) => {
+                    let conversation = self.session.load()?;
+                    ConversationView::latest(conversation.as_ref())
+                        .instructions()
+                        .cloned()
+                }
+                None => None,
+            };
+            let should_record = match effective_instructions {
+                Some(effective) => effective != instructions,
+                None => !instructions.instructions().is_empty(),
+            };
+            if should_record {
+                events.push(
+                    self.session
+                        .complete_event(ConversationEventPayload::Instructions(instructions)),
+                );
+            }
+        }
+        let user_event = self
+            .session
+            .complete_event(ConversationEventPayload::User(user));
+        let user_event_id = user_event.id();
+        events.push(user_event);
+        self.session.append(events)?;
+        Ok(user_event_id)
+    }
 }
 
 impl<Store: ConversationStore> ConversationSession<Store> {
@@ -67,15 +118,12 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         self.conversation_id
     }
 
-    pub fn add_user_request(
-        &self,
-        content: Vec<UserContent>,
-    ) -> ConversationSessionResult<ConversationEventId> {
-        let user = User::new(content).map_err(Box::new)?;
-        let event = self.complete_event(ConversationEventPayload::User(user));
-        let event_id = event.id();
-        self.append(vec![event])?;
-        Ok(event_id)
+    pub fn user_request(&self) -> UserRequestBuilder<'_, Store> {
+        UserRequestBuilder {
+            session: self,
+            instructions: None,
+            content: Vec::new(),
+        }
     }
 
     pub async fn invoke(

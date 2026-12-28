@@ -10,7 +10,9 @@ use std::thread::{self, JoinHandle};
 use serde_json::Value;
 
 fn tog_command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tog"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tog"));
+    command.env("TOG_INSTRUCTION_PATH", "");
+    command
 }
 
 fn temporary_data_directory() -> PathBuf {
@@ -227,7 +229,8 @@ fn configured_command(server: &MockOpenAiServer, data_directory: &PathBuf) -> Co
     command
         .env("OPENAI_API_KEY", "test-key")
         .env("TOG_OPENAI_BASE_URL", &server.base_url)
-        .env("TOG_DATA_DIR", data_directory);
+        .env("TOG_DATA_DIR", data_directory)
+        .env("TOG_INSTRUCTION_PATH", "");
     command
 }
 
@@ -242,7 +245,8 @@ fn configured_new_session_command(
         .args(tog_arguments)
         .env("OPENAI_API_KEY", "test-key")
         .env("TOG_OPENAI_BASE_URL", &server.base_url)
-        .env("TOG_DATA_DIR", data_directory);
+        .env("TOG_DATA_DIR", data_directory)
+        .env("TOG_INSTRUCTION_PATH", "");
     command
 }
 
@@ -302,7 +306,8 @@ fn configured_openrouter_command(
     command
         .env("OPENROUTER_API_KEY", "test-key")
         .env("TOG_OPENROUTER_BASE_URL", &server.base_url)
-        .env("TOG_DATA_DIR", data_directory);
+        .env("TOG_DATA_DIR", data_directory)
+        .env("TOG_INSTRUCTION_PATH", "");
     command
 }
 
@@ -359,7 +364,8 @@ fn configured_gemini_command(server: &MockGeminiServer, data_directory: &PathBuf
     command
         .env("GEMINI_API_KEY", "test-key")
         .env("TOG_GEMINI_BASE_URL", &server.base_url)
-        .env("TOG_DATA_DIR", data_directory);
+        .env("TOG_DATA_DIR", data_directory)
+        .env("TOG_INSTRUCTION_PATH", "");
     command
 }
 
@@ -2176,6 +2182,188 @@ fn a_turn_continuing_a_missing_conversation_reports_it() {
     assert!(
         standard_error.contains(&conversation_id),
         "a missing current conversation should be reported: {standard_error}"
+    );
+    server.finish();
+}
+
+fn instruction_events(data_directory: &Path, conversation_id: &str) -> Vec<Value> {
+    persisted_events(data_directory, conversation_id)
+        .into_iter()
+        .filter(|event| event["type"] == "instructions")
+        .collect()
+}
+
+#[test]
+fn cli_turns_reconcile_loaded_instruction_changes() {
+    let server = MockOpenAiServer::start(
+        (0..6)
+            .map(|_| MockResponse::Success {
+                response_id: "resp_instructions",
+                assistant_text: "Done",
+            })
+            .collect(),
+    );
+    let data_directory = temporary_data_directory();
+    let working_directory = temporary_data_directory();
+    fs::create_dir_all(&working_directory).expect("the working directory should be created");
+    let first_path = working_directory.join("first.md");
+    let second_path = working_directory.join("second.md");
+    fs::write(&first_path, "First.").expect("the first instructions should be writable");
+    fs::write(&second_path, "Second.").expect("the second instructions should be writable");
+    let initial_path =
+        std::env::join_paths(["first.md", "second.md"]).expect("the instruction path should join");
+
+    let first_output = configured_command(&server, &data_directory)
+        .current_dir(&working_directory)
+        .env("TOG_INSTRUCTION_PATH", &initial_path)
+        .arg("Initial")
+        .output()
+        .expect("the initial turn should run");
+    assert!(first_output.status.success());
+    let conversation_id = reported_conversation_id(&first_output.stderr);
+    let initial_events = persisted_events(&data_directory, &conversation_id);
+    assert_eq!(initial_events[0]["type"], "instructions");
+    assert_eq!(initial_events[1]["type"], "user");
+
+    let run_turn = |prompt: &str, path: &std::ffi::OsStr| {
+        configured_command(&server, &data_directory)
+            .current_dir(&working_directory)
+            .env("TOG_INSTRUCTION_PATH", path)
+            .args([":turn", "--conversation", &conversation_id, prompt])
+            .output()
+            .expect("the subsequent turn should run")
+    };
+
+    assert!(run_turn("Unchanged", &initial_path).status.success());
+    assert_eq!(
+        instruction_events(&data_directory, &conversation_id).len(),
+        1
+    );
+
+    fs::write(&first_path, "First revised.").expect("the first instructions should change");
+    assert!(run_turn("Modified", &initial_path).status.success());
+    assert_eq!(
+        instruction_events(&data_directory, &conversation_id).len(),
+        2
+    );
+
+    fs::remove_file(&second_path).expect("the second instructions should be removable");
+    assert!(run_turn("Removed", &initial_path).status.success());
+    assert_eq!(
+        instruction_events(&data_directory, &conversation_id).len(),
+        3
+    );
+
+    fs::write(&second_path, "Second.").expect("the second instructions should return");
+    let reversed_path = std::env::join_paths(["second.md", "first.md"])
+        .expect("the reversed instruction path should join");
+    assert!(run_turn("Reordered", &reversed_path).status.success());
+    let events = instruction_events(&data_directory, &conversation_id);
+    assert_eq!(events.len(), 4);
+    assert_eq!(
+        events[3]["instructions"][0]["source"],
+        fs::canonicalize(&second_path)
+            .expect("the path should canonicalize")
+            .to_string_lossy()
+            .as_ref()
+    );
+
+    fs::remove_file(&first_path).expect("the first instructions should be removable");
+    fs::remove_file(&second_path).expect("the second instructions should be removable");
+    assert!(run_turn("Cleared", &reversed_path).status.success());
+    let events = instruction_events(&data_directory, &conversation_id);
+    assert_eq!(events.len(), 5);
+    assert_eq!(events[4]["instructions"].as_array().map(Vec::len), Some(0));
+    server.finish();
+}
+
+#[test]
+fn changing_working_directories_changes_instructions_in_the_same_conversation() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_first_directory",
+            assistant_text: "First",
+        },
+        MockResponse::Success {
+            response_id: "resp_second_directory",
+            assistant_text: "Second",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+    let first_directory = temporary_data_directory();
+    let second_directory = temporary_data_directory();
+    fs::create_dir_all(&first_directory).expect("the first directory should be created");
+    fs::create_dir_all(&second_directory).expect("the second directory should be created");
+    fs::write(first_directory.join("AGENTS.md"), "First directory.")
+        .expect("the first instructions should be writable");
+    fs::write(second_directory.join("AGENTS.md"), "Second directory.")
+        .expect("the second instructions should be writable");
+
+    let first_output = configured_command(&server, &data_directory)
+        .current_dir(&first_directory)
+        .env("TOG_INSTRUCTION_PATH", "AGENTS.md")
+        .arg("First")
+        .output()
+        .expect("the first turn should run");
+    assert!(first_output.status.success());
+    let conversation_id = reported_conversation_id(&first_output.stderr);
+    let second_output = configured_command(&server, &data_directory)
+        .current_dir(&second_directory)
+        .env("TOG_INSTRUCTION_PATH", "AGENTS.md")
+        .args([":turn", "--conversation", &conversation_id, "Second"])
+        .output()
+        .expect("the second turn should run");
+    assert!(second_output.status.success());
+
+    let events = instruction_events(&data_directory, &conversation_id);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["instructions"][0]["content"], "First directory.");
+    assert_eq!(events[1]["instructions"][0]["content"], "Second directory.");
+    server.finish();
+}
+
+#[test]
+fn a_loading_failure_preserves_the_previous_instructions_and_records_no_request() {
+    let server = MockOpenAiServer::start(vec![MockResponse::Success {
+        response_id: "resp_valid_instructions",
+        assistant_text: "Done",
+    }]);
+    let data_directory = temporary_data_directory();
+    let working_directory = temporary_data_directory();
+    fs::create_dir_all(&working_directory).expect("the working directory should be created");
+    fs::write(working_directory.join("first.md"), "Valid.")
+        .expect("the valid instructions should be writable");
+    let instruction_path =
+        std::env::join_paths(["first.md", "second.md"]).expect("the instruction path should join");
+
+    let first_output = configured_command(&server, &data_directory)
+        .current_dir(&working_directory)
+        .env("TOG_INSTRUCTION_PATH", &instruction_path)
+        .arg("First")
+        .output()
+        .expect("the first turn should run");
+    assert!(first_output.status.success());
+    let conversation_id = reported_conversation_id(&first_output.stderr);
+    let event_count = persisted_events(&data_directory, &conversation_id).len();
+    fs::write(working_directory.join("second.md"), [0xff])
+        .expect("the invalid instructions should be writable");
+
+    let failed_output = configured_command(&server, &data_directory)
+        .current_dir(&working_directory)
+        .env("TOG_INSTRUCTION_PATH", &instruction_path)
+        .args([":turn", "--conversation", &conversation_id, "Second"])
+        .output()
+        .expect("the failed turn should run");
+
+    assert!(!failed_output.status.success());
+    assert!(
+        String::from_utf8(failed_output.stderr)
+            .expect("standard error should be UTF-8")
+            .contains("second.md could not be loaded")
+    );
+    assert_eq!(
+        persisted_events(&data_directory, &conversation_id).len(),
+        event_count
     );
     server.finish();
 }

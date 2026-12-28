@@ -288,8 +288,13 @@ previously recorded instructions. Every event remains in history.
 `ConversationView::instructions()` exposes the most recent set within the view's
 boundary. Model drivers translate that set, bounded by an invocation's
 `input_through` event, into each provider's native system-instruction mechanism,
-preserving order and source. Discovery and loading of instructions from the
-environment are separate work and are not part of this model.
+preserving order and source. Local configuration discovers and loads instruction
+files without depending on conversation semantics. The CLI converts the complete
+ordered collection to an `InstructionSet`. When the CLI submits a user request,
+the engine compares that set with the effective conversation view and records a
+replacement only when needed. It atomically places any replacement before the
+user event. A loading failure records neither a partial replacement nor the user
+request.
 
 ### Tools
 

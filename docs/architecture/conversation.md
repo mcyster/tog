@@ -58,8 +58,13 @@ set, and an empty set clears previously recorded instructions. Every event
 remains in history. `ConversationView::instructions()` exposes the most recent
 set within the view's boundary, mirroring `tools()`. Model drivers translate it,
 bounded by the invocation's `input_through` event, into each provider's native
-system-instruction mechanism, preserving order and source. How instructions are
-discovered or loaded is not part of this boundary.
+system-instruction mechanism, preserving order and source. Discovery and loading
+are not part of this boundary. Local configuration resolves and loads instruction
+files. The CLI selects the resulting set for an invocation. The engine reconciles
+a supplied set with the effective conversation view when it submits a user
+request. It records a changed set and the user event in one ordered append.
+Omitting a set leaves effective instructions unchanged. An explicit empty set
+clears them.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification

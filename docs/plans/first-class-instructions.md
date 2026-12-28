@@ -9,8 +9,10 @@ it into its provider's native instruction mechanism.
 Status: this model is implemented, refined from the earlier identity-based
 design to follow the `Tools(ToolsetDefinition)` pattern. The instruction path —
 how `TOG_INSTRUCTION_PATH` selects the files tog looks in — is implemented in
-`tog-context`. Loading resolved files into the conversation, and an
-instruction-management toolset, remain subsequent PRs.
+`tog-context`. The CLI now loads resolved files at the start of each turn and
+submits the complete set with the user request. The engine reconciles that set
+with conversation history. An instruction-management toolset remains subsequent
+work.
 
 ## Outcome
 
@@ -37,12 +39,12 @@ replayable without a separate mutable store.
 
 In scope: the `Instruction`, `InstructionSet`, and `Instructions` event; the
 latest-instruction-set projection on `ConversationView`; driver translation into
-each provider's native mechanism; the instruction path in `tog-context`; tests;
-architecture documentation.
+each provider's native mechanism; instruction discovery and loading in
+`tog-context`; CLI selection; engine reconciliation through the user-request
+builder; tests; and architecture documentation.
 
-Out of scope (future PRs): loading resolved instruction files into the
-conversation, reconciling them with the effective set, instruction-management
-tools, session changes, and a generic context redesign.
+Out of scope: instruction-management tools, catalogs, skill discovery, session
+changes, and a generic context redesign.
 
 ## Design
 
@@ -109,6 +111,10 @@ public contract. Resolution takes an injected ownership lookup through a
 is tested deterministically without privileges or /etc/passwd; the public
 `resolve` supplies the process-based lookup.
 
-Loading the resolved files into the conversation, and reconciling that set
-against `ConversationView::instructions()` (distinguishing automatically
-loaded from explicitly loaded instructions), remain subsequent PRs.
+`InstructionPath::load` resolves and reads the complete ordered collection. It
+returns absolute paths and UTF-8 content. It fails the whole operation if any
+discovered file cannot be read. The CLI converts that collection to an
+`InstructionSet` and supplies it through the engine user-request builder. The
+engine compares it with `ConversationView::instructions()` and atomically records
+a changed set before the user event. It records an empty set only when it must
+clear an existing set.

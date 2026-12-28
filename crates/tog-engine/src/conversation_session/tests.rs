@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 use super::{ConversationSession, ConversationSessionProgress, MAXIMUM_CONTINUATION_ROUNDS};
 use tog_conversation::{
     AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    ConversationStore, ModelContinuation, ModelId, ModelOutcome, ModelResponse, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, TurnOutcome, UserContent,
+    ConversationStore, Instruction, InstructionSet, ModelContinuation, ModelId, ModelOutcome,
+    ModelResponse, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest,
+    TurnOutcome, UserContent,
 };
 use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
@@ -37,8 +38,17 @@ fn temporary_directory() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("tog-session-test-{}", uuid::Uuid::now_v7()))
 }
 
-fn user_content(text: &str) -> Vec<UserContent> {
-    vec![UserContent::Text(text.to_owned())]
+fn instruction_set(entries: &[(&str, &str)]) -> InstructionSet {
+    InstructionSet::try_new(
+        entries
+            .iter()
+            .map(|(source, content)| {
+                Instruction::try_new((*source).to_owned(), (*content).to_owned())
+                    .expect("the instruction should be valid")
+            })
+            .collect(),
+    )
+    .expect("the instruction set should be valid")
 }
 
 fn assistant_response() -> ModelDriverOutput {
@@ -403,7 +413,9 @@ async fn a_successful_turn_records_turn_lifecycle() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert_eq!(
@@ -454,7 +466,9 @@ async fn the_session_records_the_toolset_definition() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
     session
         .invoke(|_| Ok(()))
@@ -497,7 +511,9 @@ async fn a_failed_terminal_outcome_fails_the_turn() {
         empty_toolset(),
     );
     session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert!(matches!(
@@ -519,7 +535,9 @@ async fn a_stream_that_ends_without_a_terminal_response_fails_the_turn_explicitl
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert!(matches!(
@@ -558,7 +576,9 @@ async fn a_terminal_response_followed_by_more_output_is_a_contract_error() {
         empty_toolset(),
     );
     session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     let error = session
@@ -585,7 +605,9 @@ async fn a_shell_request_executes_and_its_response_reaches_the_next_invocation()
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("run it"))
+        .user_request()
+        .content(UserContent::Text("run it".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert_eq!(
@@ -642,7 +664,9 @@ async fn multiple_requests_execute_sequentially_in_request_order() {
         Box::new(toolset),
     );
     session
-        .add_user_request(user_content("run both"))
+        .user_request()
+        .content(UserContent::Text("run both".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert_eq!(
@@ -689,7 +713,9 @@ async fn assistant_text_with_tool_requests_does_not_complete_the_turn() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("keep going"))
+        .user_request()
+        .content(UserContent::Text("keep going".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert_eq!(
@@ -737,7 +763,9 @@ async fn a_tool_execution_problem_is_returned_to_the_model_without_failing_the_t
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("try it"))
+        .user_request()
+        .content(UserContent::Text("try it".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert_eq!(
@@ -796,7 +824,9 @@ async fn a_continue_without_tool_requests_invokes_the_model_again() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("keep thinking"))
+        .user_request()
+        .content(UserContent::Text("keep thinking".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert_eq!(
@@ -849,7 +879,9 @@ async fn a_failed_attempt_can_request_continuation_and_the_turn_still_succeeds()
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("recover"))
+        .user_request()
+        .content(UserContent::Text("recover".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert_eq!(
@@ -912,7 +944,9 @@ async fn a_complete_response_answers_unexecuted_tool_requests_with_durable_failu
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("finish"))
+        .user_request()
+        .content(UserContent::Text("finish".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     assert_eq!(
@@ -990,7 +1024,9 @@ async fn reaching_the_continuation_limit_is_reported_explicitly() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("loop"))
+        .user_request()
+        .content(UserContent::Text("loop".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     let error = session
@@ -1023,7 +1059,9 @@ async fn reopening_a_conversation_continues_without_new_input() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
     assert_eq!(
         session
@@ -1109,7 +1147,9 @@ async fn the_second_invocation_depends_on_the_tool_requests_it_wait_for() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("run it"))
+        .user_request()
+        .content(UserContent::Text("run it".to_owned()))
+        .submit()
         .expect("the request should be recorded");
     session
         .invoke(|_| Ok(()))
@@ -1153,7 +1193,9 @@ async fn unpersisted_events_reach_live_subscribers_without_entering_history() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
 
     let mut live_events = Vec::new();
@@ -1251,7 +1293,9 @@ async fn a_reopened_session_records_a_new_toolset_definition_when_the_toolset_ch
     );
     let conversation_id = first_session.id();
     first_session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
     first_session
         .invoke(|_| Ok(()))
@@ -1306,7 +1350,9 @@ async fn a_reopened_session_with_the_same_toolset_records_no_redundant_definitio
     );
     let conversation_id = first_session.id();
     first_session
-        .add_user_request(user_content("hello"))
+        .user_request()
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
         .expect("the request should be recorded");
     first_session
         .invoke(|_| Ok(()))
@@ -1418,7 +1464,9 @@ async fn a_shell_execution_can_be_followed_across_invocations() {
     );
     let conversation_id = session.id();
     session
-        .add_user_request(user_content("run and follow"))
+        .user_request()
+        .content(UserContent::Text("run and follow".to_owned()))
+        .submit()
         .expect("the request should be recorded");
     session
         .invoke(|_| Ok(()))
@@ -1479,5 +1527,139 @@ async fn a_shell_execution_can_be_followed_across_invocations() {
             })
             .all(|outcome| matches!(outcome, ToolOutcome::Succeeded { .. })),
         "each followed call records a correlated success response"
+    );
+}
+
+#[test]
+fn a_user_request_records_changed_instructions_before_all_content() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+
+    session
+        .user_request()
+        .instructions(instruction_set(&[
+            ("first", "First."),
+            ("second", "Second."),
+        ]))
+        .content(UserContent::Text("One".to_owned()))
+        .content(UserContent::Text("Two".to_owned()))
+        .submit()
+        .expect("the request should be recorded");
+
+    let events = loaded_events(&directory, conversation_id);
+    assert!(matches!(
+        events.as_slice(),
+        [instructions, user]
+            if matches!(instructions.payload(), ConversationEventPayload::Instructions(_))
+                && matches!(user.payload(), ConversationEventPayload::User(user)
+                    if user.content().len() == 2)
+    ));
+}
+
+#[test]
+fn unchanged_instructions_are_not_recorded_again() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+    let instructions = instruction_set(&[("source", "Instructions.")]);
+
+    for text in ["First", "Second"] {
+        session
+            .user_request()
+            .instructions(instructions.clone())
+            .content(UserContent::Text(text.to_owned()))
+            .submit()
+            .expect("the request should be recorded");
+    }
+
+    let events = loaded_events(&directory, conversation_id);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event.payload(), ConversationEventPayload::Instructions(_)))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn empty_instructions_clear_an_existing_set_but_are_not_recorded_initially() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+    let empty = instruction_set(&[]);
+
+    session
+        .user_request()
+        .instructions(empty.clone())
+        .content(UserContent::Text("Initial".to_owned()))
+        .submit()
+        .expect("the initial request should be recorded");
+    session
+        .user_request()
+        .instructions(instruction_set(&[("source", "Instructions.")]))
+        .content(UserContent::Text("Loaded".to_owned()))
+        .submit()
+        .expect("the loaded request should be recorded");
+    session
+        .user_request()
+        .instructions(empty)
+        .content(UserContent::Text("Cleared".to_owned()))
+        .submit()
+        .expect("the clearing request should be recorded");
+
+    let instruction_sets = loaded_events(&directory, conversation_id)
+        .into_iter()
+        .filter_map(|event| match event.payload().clone() {
+            ConversationEventPayload::Instructions(instructions) => Some(instructions),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(instruction_sets.len(), 2);
+    assert_eq!(instruction_sets[0].instructions().len(), 1);
+    assert!(instruction_sets[1].instructions().is_empty());
+}
+
+#[test]
+fn omitted_instructions_leave_the_effective_set_unchanged() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+    session
+        .user_request()
+        .instructions(instruction_set(&[("source", "Instructions.")]))
+        .content(UserContent::Text("Loaded".to_owned()))
+        .submit()
+        .expect("the loaded request should be recorded");
+    session
+        .user_request()
+        .content(UserContent::Text("Unchanged".to_owned()))
+        .submit()
+        .expect("the next request should be recorded");
+
+    let events = loaded_events(&directory, conversation_id);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event.payload(), ConversationEventPayload::Instructions(_)))
+            .count(),
+        1
     );
 }
