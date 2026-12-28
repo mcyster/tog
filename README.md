@@ -1,4 +1,6 @@
-# tog
+# TOG — The Other Geek
+
+*Originally known as Tools of God. Renamed following a modest reassessment of capabilities.*
 
 `tog` provides durable command-line conversations through OpenAI's Responses API,
 OpenRouter's OpenAI-compatible chat completions API, OpenRouter's Responses API,
