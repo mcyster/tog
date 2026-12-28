@@ -4,11 +4,6 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-# TOG_HOME points at the tog source checkout with a release build.
-# The development environment (direnv or nix develop) sets it. When unset,
-# derive it from this script's location: the script lives in
-# $TOG_HOME/scripts, so the checkout root is the parent of its directory.
 TOG_HOME="${TOG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
-# Install the freshly built binary into the user's scripts directory.
 cp "$TOG_HOME/target/release/tog" "$HOME/scripts"
