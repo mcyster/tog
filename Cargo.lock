@@ -1599,6 +1599,9 @@ dependencies = [
 [[package]]
 name = "tog-context"
 version = "0.1.0"
+dependencies = [
+ "rustix",
+]
 
 [[package]]
 name = "tog-conversation"
