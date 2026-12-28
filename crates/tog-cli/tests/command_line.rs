@@ -2196,7 +2196,7 @@ fn instruction_events(data_directory: &Path, conversation_id: &str) -> Vec<Value
 #[test]
 fn cli_turns_reconcile_loaded_instruction_changes() {
     let server = MockOpenAiServer::start(
-        (0..6)
+        (0..7)
             .map(|_| MockResponse::Success {
                 response_id: "resp_instructions",
                 assistant_text: "Done",
@@ -2247,21 +2247,29 @@ fn cli_turns_reconcile_loaded_instruction_changes() {
         2
     );
 
-    fs::remove_file(&second_path).expect("the second instructions should be removable");
-    assert!(run_turn("Removed", &initial_path).status.success());
+    fs::write(&second_path, "  \n\t").expect("the second instructions should become empty");
+    assert!(run_turn("Emptied", &initial_path).status.success());
     assert_eq!(
         instruction_events(&data_directory, &conversation_id).len(),
         3
     );
 
     fs::write(&second_path, "Second.").expect("the second instructions should return");
+    assert!(run_turn("Restored", &initial_path).status.success());
+    let restored_events = instruction_events(&data_directory, &conversation_id);
+    assert_eq!(restored_events.len(), 4);
+    assert_eq!(
+        restored_events[3]["instructions"].as_array().map(Vec::len),
+        Some(2)
+    );
+
     let reversed_path = std::env::join_paths(["second.md", "first.md"])
         .expect("the reversed instruction path should join");
     assert!(run_turn("Reordered", &reversed_path).status.success());
     let events = instruction_events(&data_directory, &conversation_id);
-    assert_eq!(events.len(), 4);
+    assert_eq!(events.len(), 5);
     assert_eq!(
-        events[3]["instructions"][0]["source"],
+        events[4]["instructions"][0]["source"],
         fs::canonicalize(&second_path)
             .expect("the path should canonicalize")
             .to_string_lossy()
@@ -2272,8 +2280,8 @@ fn cli_turns_reconcile_loaded_instruction_changes() {
     fs::remove_file(&second_path).expect("the second instructions should be removable");
     assert!(run_turn("Cleared", &reversed_path).status.success());
     let events = instruction_events(&data_directory, &conversation_id);
-    assert_eq!(events.len(), 5);
-    assert_eq!(events[4]["instructions"].as_array().map(Vec::len), Some(0));
+    assert_eq!(events.len(), 6);
+    assert_eq!(events[5]["instructions"].as_array().map(Vec::len), Some(0));
     server.finish();
 }
 

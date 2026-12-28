@@ -99,8 +99,8 @@ forms exist:
   so each ancestor directory is checked for the named file.
 
 Resolution semantics: process entries in declaration order; require each
-existing file to be owned by the user; ignore missing files; remove duplicates
-preserving order. No Git or language-specific knowledge is used. Ownership is
+existing regular file to be owned by the user; ignore missing files and symbolic
+link instruction files; remove duplicates preserving order. No Git or language-specific knowledge is used. Ownership is
 judged against the effective user id of the executing process, read through
 `rustix::process::geteuid()`, and an existing file the user does not own is
 ignored like a missing one. Ancestor traversal stops at the first unowned
@@ -112,8 +112,9 @@ is tested deterministically without privileges or /etc/passwd; the public
 `resolve` supplies the process-based lookup.
 
 `InstructionPath::load` resolves and reads the complete ordered collection. It
-returns absolute paths and UTF-8 content. It fails the whole operation if any
-discovered file cannot be read. The CLI converts that collection to an
+returns absolute paths and UTF-8 content. It omits empty and whitespace-only
+files. It fails the whole operation if any discovered file cannot be read. The
+CLI converts that collection to an
 `InstructionSet` and supplies it through the engine user-request builder. The
 engine compares it with `ConversationView::instructions()` and atomically records
 a changed set before the user event. It records an empty set only when it must

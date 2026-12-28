@@ -304,3 +304,83 @@ fn a_loading_failure_returns_no_partial_collection() {
             if path == canonical(&directory.join("invalid.md"))
     ));
 }
+
+#[test]
+fn loading_ignores_empty_and_whitespace_only_files() {
+    let directory = unique_directory();
+    write_file(&directory.join("empty.md"), "");
+    write_file(&directory.join("whitespace.md"), " \n\t");
+    write_file(
+        &directory.join("instructions.md"),
+        "Use these instructions.",
+    );
+    let instruction_path = InstructionPath::try_from_entries(
+        joined_entries(&["empty.md", "instructions.md", "whitespace.md"]),
+        None,
+    )
+    .expect("the entries should parse");
+
+    let loaded = instruction_path
+        .load(&directory)
+        .expect("the instruction files should load");
+
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(
+        loaded[0].path(),
+        canonical(&directory.join("instructions.md"))
+    );
+    assert_eq!(loaded[0].content(), "Use these instructions.");
+}
+
+#[cfg(unix)]
+#[test]
+fn symbolic_link_instruction_files_are_not_discovered_or_loaded() {
+    use std::os::unix::fs::symlink;
+
+    let directory = unique_directory();
+    let private_file = unique_directory().join("private.md");
+    write_file(&private_file, "Private contents.");
+    symlink(&private_file, directory.join("AGENTS.md"))
+        .expect("the instruction symbolic link should be creatable");
+    let instruction_path =
+        InstructionPath::try_from_entries("AGENTS.md", None).expect("the entry should parse");
+
+    assert!(
+        instruction_path
+            .resolve(&directory)
+            .expect("resolution should succeed")
+            .is_empty()
+    );
+    assert!(
+        instruction_path
+            .load(&directory)
+            .expect("loading should succeed")
+            .is_empty()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_working_directory_can_load_a_regular_instruction_file() {
+    use std::os::unix::fs::symlink;
+
+    let parent = unique_directory();
+    let real_directory = parent.join("real");
+    write_file(&real_directory.join("AGENTS.md"), "Worktree instructions.");
+    let linked_directory = parent.join("linked");
+    symlink(&real_directory, &linked_directory)
+        .expect("the working directory symbolic link should be creatable");
+    let instruction_path =
+        InstructionPath::try_from_entries("AGENTS.md", None).expect("the entry should parse");
+
+    let loaded = instruction_path
+        .load(&linked_directory)
+        .expect("the instruction file should load");
+
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(
+        loaded[0].path(),
+        canonical(&real_directory.join("AGENTS.md"))
+    );
+    assert_eq!(loaded[0].content(), "Worktree instructions.");
+}

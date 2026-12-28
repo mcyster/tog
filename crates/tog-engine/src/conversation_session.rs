@@ -49,36 +49,8 @@ impl<Store: ConversationStore> UserRequestBuilder<'_, Store> {
     }
 
     pub fn submit(self) -> ConversationSessionResult<ConversationEventId> {
-        let user = User::new(self.content).map_err(Box::new)?;
-        let mut events = Vec::new();
-        if let Some(instructions) = self.instructions {
-            let effective_instructions = match self.session.expected_head.get() {
-                Some(_) => {
-                    let conversation = self.session.load()?;
-                    ConversationView::latest(conversation.as_ref())
-                        .instructions()
-                        .cloned()
-                }
-                None => None,
-            };
-            let should_record = match effective_instructions {
-                Some(effective) => effective != instructions,
-                None => !instructions.instructions().is_empty(),
-            };
-            if should_record {
-                events.push(
-                    self.session
-                        .complete_event(ConversationEventPayload::Instructions(instructions)),
-                );
-            }
-        }
-        let user_event = self
-            .session
-            .complete_event(ConversationEventPayload::User(user));
-        let user_event_id = user_event.id();
-        events.push(user_event);
-        self.session.append(events)?;
-        Ok(user_event_id)
+        self.session
+            .submit_user_request(self.instructions, self.content)
     }
 }
 
@@ -124,6 +96,31 @@ impl<Store: ConversationStore> ConversationSession<Store> {
             instructions: None,
             content: Vec::new(),
         }
+    }
+
+    fn submit_user_request(
+        &self,
+        instructions: Option<InstructionSet>,
+        content: Vec<UserContent>,
+    ) -> ConversationSessionResult<ConversationEventId> {
+        let user = User::new(content).map_err(Box::new)?;
+        let should_record_instructions = match instructions.as_ref() {
+            Some(instructions) if self.expected_head.get().is_some() => {
+                let conversation = self.load()?;
+                ConversationView::latest(conversation.as_ref()).instructions() != Some(instructions)
+            }
+            Some(instructions) => !instructions.instructions().is_empty(),
+            None => false,
+        };
+        let mut events = Vec::new();
+        if let Some(instructions) = instructions.filter(|_| should_record_instructions) {
+            events.push(self.complete_event(ConversationEventPayload::Instructions(instructions)));
+        }
+        let user_event = self.complete_event(ConversationEventPayload::User(user));
+        let user_event_id = user_event.id();
+        events.push(user_event);
+        self.append(events)?;
+        Ok(user_event_id)
     }
 
     pub async fn invoke(
