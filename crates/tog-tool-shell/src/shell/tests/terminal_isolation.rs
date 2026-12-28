@@ -42,49 +42,48 @@ async fn a_shell_execution_is_isolated_from_the_controlling_terminal() {
 }
 
 async fn run_terminal_helper_and_exit() -> ! {
-    let controlling_terminal = acquire_controlling_terminal();
-    let (parent_tty, child_tty, stdin_state) = match &controlling_terminal {
-        Ok(_) => {
-            let parent_tty = can_open("/dev/tty");
-            let (child_tty, stdin_state) = if parent_tty {
-                probe_execution_isolation().await
-            } else {
-                (
-                    "NO_CONTROLLING_TERMINAL".to_owned(),
-                    "NO_CONTROLLING_TERMINAL".to_owned(),
-                )
-            };
-            (parent_tty, child_tty, stdin_state)
+    let _controlling_terminal = match acquire_controlling_terminal() {
+        Ok(terminal) => terminal,
+        Err(message) => {
+            eprintln!("{TERMINAL_REPORT_PREFIX}setup_failed={message}");
+            let _ = std::io::stderr().flush();
+            std::process::exit(1);
         }
-        Err(message) => (false, "SETUP_FAILED".to_owned(), message.clone()),
+    };
+    let parent_tty = can_open("/dev/tty");
+    let (probe_exit_ok, tty_denied, stdin_closed) = if parent_tty {
+        let (probe_exit_ok, output) = probe_execution_isolation().await;
+        (
+            probe_exit_ok,
+            output.contains("TTY_DENIED"),
+            output.contains("STDIN_CLOSED"),
+        )
+    } else {
+        (false, false, false)
     };
     println!(
-        "{TERMINAL_REPORT_PREFIX}parent_tty={parent_tty} child_tty={child_tty} stdin={stdin_state}"
+        "{TERMINAL_REPORT_PREFIX}parent_tty={parent_tty} probe_exit_ok={probe_exit_ok} \
+         tty_denied={tty_denied} stdin_closed={stdin_closed}"
     );
     let _ = std::io::stdout().flush();
     std::process::exit(if parent_tty { 0 } else { 1 });
 }
 
-async fn probe_execution_isolation() -> (String, String) {
+async fn probe_execution_isolation() -> (bool, String) {
     let (execute_tool, _, _, _) = tools();
-    let commands = "if : > /dev/tty 2>/dev/null; then printf 'TTY_ACCESSIBLE\\n'; else \
+    let commands = "if ( : > /dev/tty ) 2>/dev/null; then printf 'TTY_ACCESSIBLE\\n'; else \
                     printf 'TTY_DENIED\\n'; fi; if read _ignored; then printf 'STDIN_OPEN\\n'; \
                     else printf 'STDIN_CLOSED\\n'; fi";
     let result = execute(&execute_tool, json!({ "commands": commands }))
         .await
         .expect("the isolation probe should run");
-    let output = result["state"]["output"].as_str().unwrap_or_default();
-    let child_tty = if output.contains("TTY_ACCESSIBLE") {
-        "TTY_ACCESSIBLE"
-    } else {
-        "TTY_DENIED"
-    };
-    let stdin_state = if output.contains("STDIN_OPEN") {
-        "STDIN_OPEN"
-    } else {
-        "STDIN_CLOSED"
-    };
-    (child_tty.to_owned(), stdin_state.to_owned())
+    let exit_ok = result["state"]["exit_status"]["type"].as_str() == Some("exited")
+        && result["state"]["exit_status"]["code"].as_i64() == Some(0);
+    let output = result["state"]["output"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    (exit_ok, output)
 }
 
 struct ControllingTerminal {
@@ -137,13 +136,18 @@ fn assert_terminal_report(report: &str) {
         "the helper process must have a controlling terminal; report: {report}"
     );
     assert_eq!(
-        fields.get("child_tty").copied(),
-        Some("TTY_DENIED"),
+        fields.get("probe_exit_ok").copied(),
+        Some("true"),
+        "the isolation probe must exit successfully; report: {report}"
+    );
+    assert_eq!(
+        fields.get("tty_denied").copied(),
+        Some("true"),
         "a spawned command must not access the controlling terminal; report: {report}"
     );
     assert_eq!(
-        fields.get("stdin").copied(),
-        Some("STDIN_CLOSED"),
+        fields.get("stdin_closed").copied(),
+        Some("true"),
         "standard input must stay disconnected; report: {report}"
     );
 }
