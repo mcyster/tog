@@ -7,8 +7,8 @@ The model should see the SQLite request before the documentation request.
 
 This proposal extends the [durable execution plan](execute-commands-durably.md).
 It describes a change to the [current conversation contract](../architecture/conversation.md).
-The examples use proposed names. No event rename or storage migration is
-implied by accepting the separation of responsibilities.
+The design specifies which decisions Tog must record. The event fields below
+are proposed additions to the existing vocabulary.
 
 ## Three questions about the same work
 
@@ -38,6 +38,25 @@ to a provider and how to encode them. A driver may use turn boundaries or replay
 compatible provider-specific items. It should never have to decide whether a
 message was queued, accepted or withdrawn.
 
+## Three decisions that shape a turn
+
+A conversation can have many producers and one active turn. The log records
+a `User` message when it arrives. A message can wait without a turn ID.
+Turn management records which messages it accepts at two distinct points.
+
+| Event | Decision | What remains fixed |
+| --- | --- | --- |
+| `TurnStart` | Select the ordered initial `user_messages` and establish the environment through `input_through`. Automation can start with no user messages. | The turn's instructions and observations apply across all its model calls. |
+| `ModelRequest` | Fix one attempt's input through `input_through` and explicitly accept any new `steering_messages` in order. | Later arrivals cannot change this attempt's input. |
+| `TurnEnd` | Record the actual outcome once execution has accounted for outstanding work. | The turn is closed. Unclaimed messages remain available for a subsequent scheduling decision. |
+
+`TurnSteer` targets an active turn and references pending user messages.
+`TurnCancel` targets a turn without requiring a user message. Both express
+intent. A surface may append a message and its steering intent atomically.
+The next eligible `ModelRequest` records acceptance of steering. `TurnEnd`
+records whether cancellation took effect. Neither requires a second acceptance
+event.
+
 ## How one conversation grows
 
 Numbers below are illustrative log positions. Persist references by event ID.
@@ -45,21 +64,23 @@ The last column lists only additions to the logical conversation at each step.
 
 | Log | Recorded event | Appended to the conversation |
 | --- | --- | --- |
-| 1 | User A requests storage | — |
-| 2 | Turn 1 starts with [1] | Message 1, then turn start |
-| 3–5 | Model call requests a tool and ends with continue | Call, tool request, call outcome |
-| 6 | User B requests documentation | — |
-| 7 | User A requests “Use SQLite instead” | — |
-| 8 | Steering requested for turn 1 with [7] | — |
-| 9 | Tool returns | Tool result |
-| 10 | Turn 1 accepts steering [7] | Message 7 and the steering decision |
-| 11–13 | Model answers and completes | Call, answer, call outcome |
-| 14 | Turn 1 ends | Turn end |
-| 15 | Turn 2 starts with [6] | Message 6, then turn start |
+| 1 | `User` A asks for storage | — |
+| 2 | `TurnStart(user_messages=[1], input_through=1)` | Message 1, then turn start |
+| 3 | `ModelRequest(turn=2, input_through=2, steering_messages=[])` | First model request |
+| 4–5 | `ToolRequest`, then `ModelResponse` with continue | Tool request and call outcome |
+| 6 | `User` B asks for documentation | — |
+| 7 | `User` A says “Use SQLite instead” | — |
+| 8 | `TurnSteer(turn=2, user_messages=[7])` | — |
+| 9 | `ToolResponse` | Tool result |
+| 10 | `ModelRequest(turn=2, input_through=9, steering_messages=[7])` | Message 7, then second model request |
+| 11–12 | `AssistantResponse`, then `ModelResponse` with complete | Answer and call outcome |
+| 13 | `TurnEnd(turn=2, outcome=completed)` | Turn end |
+| 14 | `TurnStart(user_messages=[6], input_through=13)` | Message 6, then next turn start |
 
-At 8 both messages are pending. At 10 only message 6 remains pending.
-At 15 message 6 still carries its original receipt time. A view of turn 1
-must never gain message 6, even after restarting or loading the entire log.
+At 8 both messages are pending. Request 10 sees the tool result followed by
+“Use SQLite instead”. Only message 6 remains pending. At 14 it retains its
+original receipt time. Replaying request 10 must never include message 6,
+even after both messages have been accepted.
 
 ### Preserve the prompt prefix for model caching
 
@@ -67,13 +88,17 @@ For every committed prefix A of log B, the conversation derived from A must
 be a prefix of the conversation derived from B. A later decision may append
 an earlier request. It can never insert it into an already exposed prefix.
 
-Distinguish the log head used for concurrency from the logical position used
-for model input. Record each model attempt's inclusive `input_through` before
-dispatch. Reconstruct that exact input from the corresponding committed prefix,
-including the entire admission decision. A log position that admits several
-items must identify the whole batch. A raw comparison of event IDs or
-receipt times cannot select it. Reject unknown boundaries. Keep a previous
-view unchanged when the log grows.
+The expected log head protects concurrent writes. An attempt's inclusive
+`input_through` sets the cutoff for previously committed input. The cutoff
+alone cannot tell us which pending messages the attempt accepted.
+
+Commit the full `ModelRequest` before dispatch. To construct its input, read
+the logical history through the cutoff and append only the ordered steering
+messages named by that request. Exclude the request itself. Use this same
+operation for live dispatch and replay. Later calls see those messages in
+the logical history exactly once, even if an attempt failed. A retry with
+no new steering supplies an empty list. Reject an unknown cutoff, a forward
+reference or a duplicate claim.
 
 Consistent order matters even when two orders mean the same thing. If a
 driver renders the working directory before the time, replay must preserve
@@ -85,39 +110,36 @@ the exact earlier prompt prefix wherever the provider protocol permits.
 Replacing instructions or tool definitions can legitimately change the
 prefix. The provider decides whether a matching prefix gets a cache hit.
 
-## What admits work
+## Steering, cancellation and outstanding work
 
-Start with one active turn per conversation and allow multiple producers.
-A pending message has no speculative turn ID. A start or steer decision names
-the ordered messages it accepts. Reject duplicate claims, invalid references
-and attempts to steer a different or closed turn.
+Only accept steering targeted at the active turn. Wait for required tool
+results before committing a continuation. Validate the messages against
+pending work and the recorded steering intent. If a concurrent append wins,
+reload and reconsider before committing the request. Never retarget a steer
+to another turn.
 
-| Intent | Decision or outcome |
-| --- | --- |
-| `UserMessageRequested` | Remains pending until claimed or withdrawn. A surface can submit message and steering intent atomically. |
-| `TurnStartRequested`, if dispatch needs it | `TurnStart` selects pending messages and fixes the environment. Automation may start a turn without a user message. |
-| `TurnSteerRequested` | `TurnSteered` names the active turn and accepted messages. Admit at a safe continuation point after required tool results. |
-| `TurnCancellationRequested` | Stop dispatching new work for that turn once cancellation is accepted. `TurnEnd` records the actual terminal outcome after outstanding work is accounted for. |
-| Model or tool call requested | A correlated outcome closes that attempt. A request alone says nothing about whether external work began. |
-| Approval or clarification requested | A reply names the outstanding request and authorized responder. It can continue the existing turn without claiming unrelated input. |
+Consider two possible endings to the example above.
 
-A steer cannot alter an already dispatched model call. If cancellation wins
-before admission, the steering message remains unclaimed. If steering wins,
-the message stays in that turn even if the turn is subsequently cancelled.
-Record the disposition of stale requests. Never redirect a targeted steer to
-a new turn implicitly. Repeated cancellation of the same turn cannot cancel
-its successor. Preserve partial outputs and uncertain external effects.
+- **Cancel before request 10.** A `TurnCancel(turn=2)` arrives while the
+  tool runs. Once cancellation takes effect, dispatch no further calls for
+  that turn. Account for the tool and record `TurnEnd` with the actual outcome.
+  Message 7 is still unclaimed. A later `TurnStart` can select it explicitly.
+- **Cancel after request 10.** Message 7 already belongs to turn 2, even if
+  the provider has yet to answer. Attempt to stop outstanding work, preserve
+  partial output and record its outcome. Never enqueue message 7 again just
+  because the turn ended in cancellation.
 
-The surface chooses whether Stop also suspends automatic dispatch, whether to
-withdraw pending messages and how to resume. Record any decision needed after
-restart. An interrupt-and-replace operation explicitly selects replacement
-work. The mere existence of a queued message cannot express that intention.
+A cancellation request may arrive too late. Repeated cancellation of a closed
+turn cannot affect its successor. The application decides whether Stop pauses
+automatic dispatch, leaves pending work eligible, or withdraws it. Persist
+decisions that must survive restart. Replacing work requires an explicit choice
+of the next messages. Queue contents alone cannot express that intent.
 
-Keep today's `TurnStart`, `TurnEnd`, `ModelRequest`, `ModelResponse`,
-`ToolRequest` and `ToolResponse` names while testing these semantics. Consider
-past-tense names such as `ToolCallRequested` separately. A provider tool
-request already expresses intent. Add a separate start event only if a caller
-needs to distinguish dispatch from receipt.
+A `ToolResponse` answers a `ToolRequest`. An approval or clarification reply
+likewise identifies the outstanding request and authorized responder. These
+replies can continue the turn without steering it. Reject stale replies and
+preserve uncertain external outcomes. Keep `ModelRequest`, `ModelResponse`,
+`ToolRequest` and `ToolResponse` as the call vocabulary.
 
 ## Environment and PR #68
 
@@ -154,11 +176,13 @@ Do not move the scheduler into the observation PR.
 
 This sketch illustrates the reading path. Exact Rust signatures and the
 mapping of existing `ConversationHistory` and `ConversationStore` remain open.
+Here `input_for` returns the `ConversationView` ending immediately before the
+specified model request, including the messages admitted by that request.
 
 ```rust
 let pending = log.pending_requests();
 let conversation = log.conversation();
-let view = ConversationView::through(&conversation, input_through)?;
+let view = conversation.input_for(model_request_id)?;
 
 let instructions = view.instructions();
 let observations = view.observations();
@@ -180,8 +204,9 @@ turn. Events before the first turn and between turns need no synthetic turn.
    Test replay of saved logs before changing persisted vocabulary. Require a
    migration decision for any incompatible format change.
 3. **Record admission.** Add pending requests, explicit claims and steering.
-   Test two users, multiple selected messages, unclaimed messages after
-   restart, and concurrent writers racing for the same expected head.
+   Test two users, ordered batches and competing writers. Restart immediately
+   before and after request 10. Verify pending messages, then reconstruct
+   requests 3 and 10 and a retry without duplicating message 7.
 4. **Add asynchronous cancellation and replies.** Test both orders of the
    steer/cancel race, repeated Stop, expired approvals, late tool results
    and recovery before dispatching more work. Decide the CLI's Stop policy
