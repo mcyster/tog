@@ -5,21 +5,21 @@ use serde_json::{Value, json};
 
 use super::{PROVIDER_PAYLOAD_VERSION, THOUGHT_EVENT_TYPE};
 use tog_conversation::{
-    ConversationEvent, ConversationEventId, ConversationEventPayload, ModelSource,
-    ModelSpecificEvent, ToolRequest, UserContent,
+    ConversationEvent, ConversationEventId, ConversationEventPayload, InterpretedEvent,
+    ModelSource, ModelSpecificEvent, ToolRequest, UserContent,
 };
 use tog_tool::ToolDefinition;
 
 pub(super) fn interactions_input(
-    events: &[ConversationEvent],
+    interpreted: &[InterpretedEvent],
+    model_request_sources: &HashMap<ConversationEventId, ModelSource>,
     current_source: &ModelSource,
 ) -> Value {
-    let model_request_sources = model_request_sources(events);
-    let tool_request_details = tool_request_details(events);
-    let steps = events
+    let tool_request_details = tool_request_details(interpreted);
+    let steps = interpreted
         .iter()
-        .filter_map(|event| match event.payload() {
-            ConversationEventPayload::User(user) => {
+        .filter_map(|item| match item {
+            InterpretedEvent::User { user, .. } => {
                 let text = user
                     .content()
                     .iter()
@@ -33,15 +33,15 @@ pub(super) fn interactions_input(
                     "content": [{ "type": "text", "text": text }],
                 }))
             }
-            ConversationEventPayload::ModelSpecificEvent(specific_event) => {
-                replay_thought(specific_event, &model_request_sources, current_source)
+            InterpretedEvent::ModelSpecific { event, .. } => {
+                replay_thought(event, model_request_sources, current_source)
             }
-            ConversationEventPayload::AssistantResponse(response) => Some(json!({
+            InterpretedEvent::Assistant { response, .. } => Some(json!({
                 "type": "model_output",
                 "content": [{ "type": "text", "text": response.content() }],
             })),
-            ConversationEventPayload::ToolRequest(request) => {
-                let call_id = provider_call_id(request).unwrap_or_else(|| event.id().to_string());
+            InterpretedEvent::ToolRequest { id, request } => {
+                let call_id = provider_call_id(request).unwrap_or_else(|| id.to_string());
                 Some(json!({
                     "type": "function_call",
                     "name": request.tool_name().as_str(),
@@ -49,7 +49,7 @@ pub(super) fn interactions_input(
                     "arguments": request.arguments().clone(),
                 }))
             }
-            ConversationEventPayload::ToolResponse(response) => {
+            InterpretedEvent::ToolResponse { response, .. } => {
                 let (name, call_id) = tool_request_details
                     .get(&response.tool_request_id())
                     .cloned()
@@ -65,14 +65,24 @@ pub(super) fn interactions_input(
                     }],
                 }))
             }
-            ConversationEventPayload::TurnStart(_)
-            | ConversationEventPayload::TurnEnd(_)
-            | ConversationEventPayload::ModelRequest(_)
-            | ConversationEventPayload::ModelResponse(_)
-            | ConversationEventPayload::Automation(_)
-            | ConversationEventPayload::Context(_)
-            | ConversationEventPayload::Instructions(_)
-            | ConversationEventPayload::Tools(_) => None,
+            InterpretedEvent::Observation(observation) => Some(json!({
+                "type": "user_input",
+                "content": [{
+                    "type": "text",
+                    "text": format!(
+                        "[Observation] [{}]: {}",
+                        observation.source(),
+                        observation.content()
+                    ),
+                }],
+            })),
+            InterpretedEvent::ObservationRemoved(source) => Some(json!({
+                "type": "user_input",
+                "content": [{
+                    "type": "text",
+                    "text": format!("[Observation removed] {source}"),
+                }],
+            })),
         })
         .collect::<Vec<_>>();
     Value::Array(steps)
@@ -136,7 +146,7 @@ fn provider_schema(schema: &Schema) -> Value {
     schema
 }
 
-fn model_request_sources(
+pub(super) fn model_request_sources(
     events: &[ConversationEvent],
 ) -> HashMap<ConversationEventId, ModelSource> {
     events
@@ -151,15 +161,15 @@ fn model_request_sources(
 }
 
 fn tool_request_details(
-    events: &[ConversationEvent],
+    interpreted: &[InterpretedEvent],
 ) -> HashMap<ConversationEventId, (String, String)> {
-    events
+    interpreted
         .iter()
-        .filter_map(|event| match event.payload() {
-            ConversationEventPayload::ToolRequest(request) => {
+        .filter_map(|item| match item {
+            InterpretedEvent::ToolRequest { id, request } => {
                 let name = request.tool_name().as_str().to_owned();
-                let call_id = provider_call_id(request).unwrap_or_else(|| event.id().to_string());
-                Some((event.id(), (name, call_id)))
+                let call_id = provider_call_id(request).unwrap_or_else(|| id.to_string());
+                Some((*id, (name, call_id)))
             }
             _ => None,
         })

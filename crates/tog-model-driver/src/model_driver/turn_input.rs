@@ -1,6 +1,6 @@
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationView, ConversationViewError,
-    InstructionSet,
+    InstructionSet, InterpretedEvent,
 };
 use tog_tool::ToolsetDefinition;
 
@@ -31,6 +31,10 @@ impl<'a> TurnInput<'a> {
 
     pub fn instructions(&self) -> Option<&InstructionSet> {
         self.conversation.instructions()
+    }
+
+    pub fn history(&self) -> Vec<InterpretedEvent> {
+        self.conversation.history()
     }
 
     pub fn model_request_id(&self) -> ConversationEventId {

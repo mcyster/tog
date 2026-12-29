@@ -5,10 +5,11 @@ use serde_json::json;
 use super::{
     AssistantResponse, Automation, Context, ConversationEventId, ConversationEventPersistence,
     Instruction, InstructionSet, InvalidInstruction, InvalidInstructionSet, InvalidModelResponse,
-    InvalidModelSpecificEvent, InvalidUsage, InvalidUser, ModelContinuation, ModelData, ModelId,
-    ModelOutcome, ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
-    ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, Usage, User,
-    UserContent,
+    InvalidModelSpecificEvent, InvalidObservation, InvalidObservationSource, InvalidUsage,
+    InvalidUser, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse,
+    ModelSource, ModelSpecificEvent, Observation, ObservationRemoval, ObservationSource,
+    ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, Usage,
+    User, UserContent,
 };
 use crate::conversation::{ConversationEvent, ConversationEventPayload, ConversationId};
 use tog_tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName, ToolsetDefinition};
@@ -62,6 +63,15 @@ fn instruction(source: &str, content: &str) -> Instruction {
 
 fn instruction_set(instructions: Vec<Instruction>) -> InstructionSet {
     InstructionSet::try_new(instructions).expect("the instruction set should be valid")
+}
+
+fn observation(source: &str, content: &str) -> Observation {
+    Observation::try_new(
+        ObservationSource::try_new(source.to_owned())
+            .expect("the observation source should be valid"),
+        content.to_owned(),
+    )
+    .expect("the observation should be valid")
 }
 
 #[test]
@@ -194,6 +204,20 @@ fn every_event_kind_keeps_its_stable_discriminator() {
                 "Be concise.",
             )])),
             "instructions",
+        ),
+        (
+            ConversationEventPayload::Observation(observation(
+                "cli.working_directory",
+                "/home/mark/projects/health-log",
+            )),
+            "observation",
+        ),
+        (
+            ConversationEventPayload::ObservationRemoved(ObservationRemoval::new(
+                ObservationSource::try_new("cli.working_directory".to_owned())
+                    .expect("the observation source should be valid"),
+            )),
+            "observation_removed",
         ),
         (ConversationEventPayload::Tools(tools), "tools"),
     ];
@@ -604,6 +628,20 @@ fn event_payloads_describe_themselves_concisely() {
                 "Be concise.",
             )])),
             "instructions cli".to_owned(),
+        ),
+        (
+            ConversationEventPayload::Observation(observation(
+                "cli.working_directory",
+                "/home/mark/projects/health-log",
+            )),
+            "observation cli.working_directory".to_owned(),
+        ),
+        (
+            ConversationEventPayload::ObservationRemoved(ObservationRemoval::new(
+                ObservationSource::try_new("cli.working_directory".to_owned())
+                    .expect("the observation source should be valid"),
+            )),
+            "observation_removed cli.working_directory".to_owned(),
         ),
         (ConversationEventPayload::Tools(tools), tools_description),
     ];
@@ -1088,4 +1126,72 @@ fn a_model_response_rejects_usage_that_fails_reconstruction_validation() {
             InvalidUsage::TotalTokensMismatch
         ))
     ));
+}
+
+#[test]
+fn an_observation_round_trips_source_and_content() {
+    let observation = observation("cli.working_directory", "/home/mark/projects/health-log");
+
+    let value = serde_json::to_value(&observation).expect("the observation should serialize");
+    assert_eq!(value["source"], "cli.working_directory");
+    assert_eq!(value["content"], "/home/mark/projects/health-log");
+    let restored: Observation =
+        serde_json::from_value(value).expect("the observation should deserialize");
+    assert_eq!(restored, observation);
+    assert_eq!(restored.source().as_str(), "cli.working_directory");
+    assert_eq!(restored.content(), "/home/mark/projects/health-log");
+}
+
+#[test]
+fn an_observation_rejects_empty_content() {
+    assert_eq!(
+        Observation::try_new(
+            ObservationSource::try_new("cli.working_directory".to_owned())
+                .expect("the observation source should be valid"),
+            String::new(),
+        ),
+        Err(InvalidObservation::EmptyContent)
+    );
+    assert_eq!(
+        Observation::try_new(
+            ObservationSource::try_new("cli.working_directory".to_owned())
+                .expect("the observation source should be valid"),
+            "   ".to_owned(),
+        ),
+        Err(InvalidObservation::EmptyContent)
+    );
+}
+
+#[test]
+fn an_observation_source_rejects_an_empty_value() {
+    assert_eq!(
+        ObservationSource::try_new(String::new()),
+        Err(InvalidObservationSource::Empty)
+    );
+    assert_eq!(
+        ObservationSource::try_new("   ".to_owned()),
+        Err(InvalidObservationSource::Empty)
+    );
+}
+
+#[test]
+fn an_observation_source_normalizes_surrounding_whitespace() {
+    let source = ObservationSource::try_new("  cli.working_directory  ".to_owned())
+        .expect("the source should be valid");
+    assert_eq!(source.as_str(), "cli.working_directory");
+}
+
+#[test]
+fn an_observation_removal_round_trips_its_source() {
+    let removal = ObservationRemoval::new(
+        ObservationSource::try_new("cli.working_directory".to_owned())
+            .expect("the observation source should be valid"),
+    );
+
+    let value = serde_json::to_value(&removal).expect("the removal should serialize");
+    assert_eq!(value["source"], "cli.working_directory");
+    let restored: ObservationRemoval =
+        serde_json::from_value(value).expect("the removal should deserialize");
+    assert_eq!(restored, removal);
+    assert_eq!(restored.source().as_str(), "cli.working_directory");
 }

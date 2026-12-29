@@ -394,6 +394,8 @@ fn event_type(event: &ConversationEventPayload) -> &'static str {
         ConversationEventPayload::Automation(_) => "automation",
         ConversationEventPayload::Context(_) => "context",
         ConversationEventPayload::Instructions(_) => "instructions",
+        ConversationEventPayload::Observation(_) => "observation",
+        ConversationEventPayload::ObservationRemoved(_) => "observation_removed",
         ConversationEventPayload::Tools(_) => "tools",
     }
 }

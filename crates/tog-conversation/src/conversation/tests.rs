@@ -9,9 +9,10 @@ use super::{
 };
 use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    Instruction, InstructionSet, ModelContinuation, ModelId, ModelOutcome, ModelRequest,
-    ModelResponse, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest,
-    ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
+    Instruction, InstructionSet, InterpretedEvent, ModelContinuation, ModelId, ModelOutcome,
+    ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent, Observation, ObservationRemoval,
+    ObservationSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome,
+    TurnStart, User, UserContent,
 };
 use tog_tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName, ToolsetDefinition};
 
@@ -839,4 +840,325 @@ fn an_operation_failure_round_trips_category_message_and_details() {
     );
     assert_eq!(restored.details(), Some(&json!({ "timeout_seconds": 1 })));
     assert!(restored.retryable());
+}
+
+fn observation(source: &str, content: &str) -> Observation {
+    Observation::try_new(
+        ObservationSource::try_new(source.to_owned())
+            .expect("the observation source should be valid"),
+        content.to_owned(),
+    )
+    .expect("the observation should be valid")
+}
+
+fn observation_set_event(
+    conversation_id: ConversationId,
+    source: &str,
+    content: &str,
+) -> ConversationEvent {
+    record(
+        conversation_id,
+        ConversationEventPayload::Observation(observation(source, content)),
+    )
+}
+
+fn observation_removal_event(conversation_id: ConversationId, source: &str) -> ConversationEvent {
+    record(
+        conversation_id,
+        ConversationEventPayload::ObservationRemoved(ObservationRemoval::new(
+            ObservationSource::try_new(source.to_owned())
+                .expect("the observation source should be valid"),
+        )),
+    )
+}
+
+fn model_request(
+    conversation_id: ConversationId,
+    turn_id: ConversationEventId,
+    input_through: ConversationEventId,
+) -> ConversationEvent {
+    complete(
+        conversation_id,
+        ConversationEventPayload::ModelRequest(
+            ModelRequest::new(turn_id, source(), input_through, Vec::new(), None, None)
+                .expect("the model request should be valid"),
+        ),
+    )
+}
+
+fn turn_end_event(
+    conversation_id: ConversationId,
+    turn_id: ConversationEventId,
+) -> ConversationEvent {
+    complete(
+        conversation_id,
+        ConversationEventPayload::TurnEnd(
+            TurnEnd::new(turn_id, TurnOutcome::Succeeded).expect("the turn end should be valid"),
+        ),
+    )
+}
+
+fn turn_and_request(
+    conversation_id: ConversationId,
+    text: &str,
+) -> (ConversationEvent, ConversationEvent, ConversationEvent) {
+    let user = user_event(conversation_id, text);
+    let turn_start = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user.id()), user.id())),
+    );
+    let request = model_request(conversation_id, turn_start.id(), user.id());
+    (user, turn_start, request)
+}
+
+fn describe_history(history: &[InterpretedEvent]) -> Vec<String> {
+    history
+        .iter()
+        .map(|item| match item {
+            InterpretedEvent::User { .. } => "user".to_owned(),
+            InterpretedEvent::Assistant { .. } => "assistant".to_owned(),
+            InterpretedEvent::ToolRequest { .. } => "tool_request".to_owned(),
+            InterpretedEvent::ToolResponse { .. } => "tool_response".to_owned(),
+            InterpretedEvent::ModelSpecific { .. } => "model_specific".to_owned(),
+            InterpretedEvent::Observation(observation_content) => format!(
+                "observation {} = {}",
+                observation_content.source(),
+                observation_content.content()
+            ),
+            InterpretedEvent::ObservationRemoved(source) => format!("removed {source}"),
+        })
+        .collect()
+}
+
+#[test]
+fn history_establishes_observations_at_a_turn_start() {
+    let conversation_id = ConversationId::new();
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Test prompt");
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/projects"),
+        user,
+        turn_start,
+        model_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let history = ConversationView::latest(&conversation).history();
+
+    assert_eq!(
+        describe_history(&history),
+        vec!["user", "observation cli.working_directory = /projects"],
+        "an observation before a turn is established at the turn, following the user"
+    );
+}
+
+#[test]
+fn history_defers_observation_changes_during_a_turn_to_the_following_turn() {
+    let conversation_id = ConversationId::new();
+    let user = user_event(conversation_id, "one");
+    let turn_start = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user.id()), user.id())),
+    );
+    let first_request = model_request(conversation_id, turn_start.id(), user.id());
+    let mid_turn_observation =
+        observation_set_event(conversation_id, "cli.working_directory", "/b");
+    let second_request = model_request(conversation_id, turn_start.id(), mid_turn_observation.id());
+    let turn_end = turn_end_event(conversation_id, turn_start.id());
+    let second_user = user_event(conversation_id, "two");
+    let third_turn = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(
+            Some(second_user.id()),
+            second_user.id(),
+        )),
+    );
+    let third_request = model_request(conversation_id, third_turn.id(), second_user.id());
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        user,
+        turn_start,
+        first_request,
+        mid_turn_observation,
+        second_request,
+        turn_end,
+        second_user,
+        third_turn,
+        third_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let history = ConversationView::latest(&conversation).history();
+
+    assert_eq!(
+        describe_history(&history),
+        vec![
+            "user",
+            "observation cli.working_directory = /a",
+            "user",
+            "observation cli.working_directory = /b",
+        ],
+        "an observation change during an active turn becomes effective at the following turn"
+    );
+}
+
+#[test]
+fn history_omits_a_change_that_returns_to_the_previous_value() {
+    let conversation_id = ConversationId::new();
+    let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
+    let second_user = user_event(conversation_id, "two");
+    let second_turn = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(
+            Some(second_user.id()),
+            second_user.id(),
+        )),
+    );
+    let second_request = model_request(conversation_id, second_turn.id(), second_user.id());
+    let first_turn_id = first_turn.id();
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        first_user,
+        first_turn,
+        first_request,
+        turn_end_event(conversation_id, first_turn_id),
+        observation_set_event(conversation_id, "cli.working_directory", "/b"),
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        second_user,
+        second_turn,
+        second_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let history = ConversationView::latest(&conversation).history();
+
+    assert_eq!(
+        describe_history(&history),
+        vec!["user", "observation cli.working_directory = /a", "user"],
+        "a change that returns to the previously visible value must be omitted"
+    );
+}
+
+#[test]
+fn history_emits_an_observation_removal_only_when_previously_visible() {
+    let conversation_id = ConversationId::new();
+    let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
+    let second_user = user_event(conversation_id, "two");
+    let second_turn = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(
+            Some(second_user.id()),
+            second_user.id(),
+        )),
+    );
+    let second_request = model_request(conversation_id, second_turn.id(), second_user.id());
+    let first_turn_id = first_turn.id();
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        first_user,
+        first_turn,
+        first_request,
+        turn_end_event(conversation_id, first_turn_id),
+        observation_removal_event(conversation_id, "cli.working_directory"),
+        second_user,
+        second_turn,
+        second_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let history = ConversationView::latest(&conversation).history();
+
+    assert_eq!(
+        describe_history(&history),
+        vec![
+            "user",
+            "observation cli.working_directory = /a",
+            "user",
+            "removed cli.working_directory",
+        ],
+        "an observation removal must be emitted only when the observation was previously visible"
+    );
+}
+
+#[test]
+fn history_keeps_model_invocations_within_a_turn_on_a_consistent_environment() {
+    let conversation_id = ConversationId::new();
+    let user = user_event(conversation_id, "one");
+    let turn_start = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user.id()), user.id())),
+    );
+    let first_request = model_request(conversation_id, turn_start.id(), user.id());
+    let mid_turn_observation =
+        observation_set_event(conversation_id, "cli.working_directory", "/b");
+    let second_request = model_request(conversation_id, turn_start.id(), mid_turn_observation.id());
+    let first_request_id = first_request.id();
+    let second_request_id = second_request.id();
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        user,
+        turn_start,
+        first_request,
+        mid_turn_observation,
+        second_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let first_view = ConversationView::through(&conversation, first_request_id)
+        .expect("the boundary event should exist")
+        .history();
+    let second_view = ConversationView::through(&conversation, second_request_id)
+        .expect("the boundary event should exist")
+        .history();
+
+    assert_eq!(
+        describe_history(&first_view),
+        vec!["user", "observation cli.working_directory = /a"],
+        "the first invocation must see the environment established at its turn"
+    );
+    assert_eq!(
+        describe_history(&second_view),
+        vec!["user", "observation cli.working_directory = /a"],
+        "a later invocation in the same turn must see the same environment"
+    );
+}
+
+#[test]
+fn observations_follow_turn_boundary_semantics() {
+    let conversation_id = ConversationId::new();
+    let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
+    let second_user = user_event(conversation_id, "two");
+    let second_turn = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(
+            Some(second_user.id()),
+            second_user.id(),
+        )),
+    );
+    let second_request = model_request(conversation_id, second_turn.id(), second_user.id());
+    let first_turn_id = first_turn.id();
+    let first_request_id = first_request.id();
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        first_user,
+        first_turn,
+        first_request,
+        turn_end_event(conversation_id, first_turn_id),
+        observation_set_event(conversation_id, "cli.working_directory", "/b"),
+        second_user,
+        second_turn,
+        second_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let first_view = ConversationView::through(&conversation, first_request_id)
+        .expect("the view should resolve");
+    let observations = first_view.observations();
+    assert_eq!(
+        observations
+            .iter()
+            .map(|value| (value.source().as_str(), value.content()))
+            .collect::<Vec<_>>(),
+        vec![("cli.working_directory", "/a")],
+        "observations must be bounded at the last turn start"
+    );
 }

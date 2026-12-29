@@ -100,15 +100,15 @@ impl ModelDriver for OpenRouterResponsesModelDriver {
         input: TurnInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = input.events();
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
+        let model_request_sources = input::model_request_sources(input.events());
         request_body.insert(
             "input".to_owned(),
-            input::responses_input(events, &self.source),
+            input::responses_input(&input.history(), &model_request_sources, &self.source),
         );
         if let Some(rendered_instructions) = render_instructions(input.instructions()) {
             request_body.insert(

@@ -9,7 +9,7 @@ translation separate from decisions about when work runs and when it is complete
 
 The current vocabulary includes user content, turn boundaries, model requests
 and responses, assistant responses, tool requests and responses, provider-specific
-events, context, instructions, tool declarations, and automation.
+events, context, instructions, observations, tool declarations, and automation.
 `ConversationEvent` owns its identity, conversation identity, timestamp, and
 payload. Event meaning does not depend on the store's ordering or transaction
 framing: position and schema version are private storage concerns inside the store.
@@ -28,10 +28,19 @@ the turn.
 `ConversationView` represents a conversation at one point in its history. It
 owns a bounded event history: the whole conversation (`latest`) or the events
 through an inclusive boundary event (`through`, validated at construction).
-Every view method (`events`, `tools`, `instructions`) interprets that same
-bounded history, so the conversation domain owns how history is read and the
-model driver consumes the result rather than re-deriving it. `TurnInput` wraps a
-view already bounded to the request's `input_through` and delegates to it.
+`ConversationView` is the standard interpretation of that history, and it
+distinguishes three representations:
+
+- **Recorded history** (`events`) is the immutable sequence of conversation
+  events.
+- **Effective state** (`instructions`, `observations`, `tools`) is the state
+  applicable at this point in history.
+- **Interpreted history** (`history`) is the chronological representation of the
+  conversation suitable for consumption by model drivers.
+
+The conversation domain owns how history is read and interpreted; the model
+driver consumes the result rather than re-deriving it. `TurnInput` wraps a view
+already bounded to the request's `input_through` and delegates to it.
 
 `ModelSpecificEvent` declares whether it is durable or unpersisted; durable is
 the default, and every other payload is durable. `ConversationEvent::persistence()`
@@ -65,6 +74,28 @@ a supplied set with the effective conversation view when it submits a user
 request. It records a changed set and the user event in one ordered append.
 Omitting a set leaves effective instructions unchanged. An explicit empty set
 clears them.
+
+`Observations` record descriptive facts about the circumstances in which the
+agent operates. An `Observation` carries a mandatory non-empty `source` that is
+its identity, and `content`. An `Observation` event establishes an observation;
+an `ObservationRemoved` event carries the source and removes the observation.
+`ConversationView::observations()` exposes the effective observation set,
+bounded at the last `TurnStart`: observation changes recorded during an active
+turn become effective at the following turn, so multiple model invocations
+within a turn operate under a consistent environment.
+
+For model input, `ConversationView::history()` interprets the recorded events
+chronologically and uses `TurnStart` as the boundary that establishes the
+effective environment for a turn. The interpretation consolidates observation
+changes between successive turn boundaries, appending newly established and
+changed observations and removals for previously visible observations no longer
+present, and omitting unchanged observations. It is built by appending only;
+observations may follow the triggering user in the interpreted history. Model
+drivers translate this interpreted sequence into provider input, rendering
+observations as labeled descriptive content distinct from the instruction
+channel and from user-authored messages; observations never acquire
+instructional authority. How observations are produced is not part of this
+boundary.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification

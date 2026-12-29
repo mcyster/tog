@@ -9,13 +9,17 @@ use serde_json::{Map, Value, json};
 
 use tog_conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
-    ConversationEventPayload, ConversationHistory, ConversationId, Instruction, InstructionSet,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart, User,
-    UserContent,
+    ConversationEventPayload, ConversationHistory, ConversationId, ConversationView, Instruction,
+    InstructionSet, InterpretedEvent, ModelContinuation, ModelData, ModelId, ModelOutcome,
+    ModelRequest, ModelSource, ModelSpecificEvent, Observation, ObservationSource, ProviderId,
+    ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
 use tog_tool::{FailureCategory, ToolDefinition, ToolName};
+
+fn interpreted(conversation: &dyn Conversation) -> Vec<InterpretedEvent> {
+    ConversationView::latest(conversation).history()
+}
 
 use super::{
     ModelDriverEvent, OpenAiError, OpenAiModelDriver, ResponseByteStream,
@@ -105,7 +109,7 @@ fn semantic_input_projects_canonical_events_and_ignores_auxiliary_records() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        semantic_input(conversation.events()),
+        semantic_input(&interpreted(&conversation)),
         json!([
             { "role": "user", "content": "Hello" },
             { "role": "assistant", "content": "Hello." }
@@ -192,7 +196,7 @@ fn semantic_input_reconstructs_tool_requests_and_responses() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        semantic_input(conversation.events()),
+        semantic_input(&interpreted(&conversation)),
         json!([
             { "role": "user", "content": "Run pwd" },
             {
@@ -842,4 +846,31 @@ async fn a_context_limit_http_response_becomes_a_failed_terminal() {
     ));
     assert!(model_events.next().await.is_none());
     server.join().expect("the mock server should stop");
+}
+
+#[test]
+fn semantic_input_translates_observation_items() {
+    let interpreted = vec![
+        InterpretedEvent::Observation(
+            Observation::try_new(
+                ObservationSource::try_new("cli.working_directory".to_owned())
+                    .expect("the observation source should be valid"),
+                "/projects".to_owned(),
+            )
+            .expect("the observation should be valid"),
+        ),
+        InterpretedEvent::ObservationRemoved(
+            ObservationSource::try_new("time.current".to_owned())
+                .expect("the observation source should be valid"),
+        ),
+    ];
+
+    assert_eq!(
+        semantic_input(&interpreted),
+        json!([
+            { "role": "user", "content": "[Observation] [cli.working_directory]: /projects" },
+            { "role": "user", "content": "[Observation removed] time.current" }
+        ]),
+        "the driver must translate observation and removal items"
+    );
 }

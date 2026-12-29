@@ -5,8 +5,9 @@ use std::fmt::{Display, Formatter};
 use super::Conversation;
 use crate::conversation::Context;
 use crate::conversation::events::{
-    ConversationEvent, ConversationEventId, ConversationEventPayload, InstructionSet,
+    ConversationEvent, ConversationEventId, ConversationEventPayload, InstructionSet, Observation,
 };
+use crate::conversation::interpreted::{InterpretedEvent, interpreted_history};
 use tog_tool::ToolsetDefinition;
 
 pub struct ConversationView<'a> {
@@ -46,6 +47,14 @@ impl<'a> ConversationView<'a> {
         latest_instructions(self.events)
     }
 
+    pub fn observations(&self) -> Vec<Observation> {
+        effective_observations(self.events)
+    }
+
+    pub fn history(&self) -> Vec<InterpretedEvent> {
+        interpreted_history(self.events)
+    }
+
     #[allow(dead_code)]
     pub(crate) fn effective_contexts(&self) -> HashMap<&str, &Context> {
         let mut effective = HashMap::new();
@@ -70,6 +79,36 @@ fn latest_instructions(events: &[ConversationEvent]) -> Option<&InstructionSet> 
         ConversationEventPayload::Instructions(instruction_set) => Some(instruction_set),
         _ => None,
     })
+}
+
+fn effective_observations(events: &[ConversationEvent]) -> Vec<Observation> {
+    let boundary = last_turn_start_index(events).unwrap_or(events.len());
+    let mut effective: Vec<Observation> = Vec::new();
+    for event in &events[..boundary] {
+        match event.payload() {
+            ConversationEventPayload::Observation(observation) => {
+                if let Some(existing) = effective
+                    .iter_mut()
+                    .find(|existing| existing.source() == observation.source())
+                {
+                    *existing = observation.clone();
+                } else {
+                    effective.push(observation.clone());
+                }
+            }
+            ConversationEventPayload::ObservationRemoved(removal) => {
+                effective.retain(|observation| observation.source() != removal.source());
+            }
+            _ => {}
+        }
+    }
+    effective
+}
+
+fn last_turn_start_index(events: &[ConversationEvent]) -> Option<usize> {
+    events
+        .iter()
+        .rposition(|event| matches!(event.payload(), ConversationEventPayload::TurnStart(_)))
 }
 
 #[derive(Debug, Eq, PartialEq)]

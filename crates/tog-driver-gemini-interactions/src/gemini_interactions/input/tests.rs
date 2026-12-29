@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::str::FromStr;
 
 use serde_json::{Map, json};
@@ -8,11 +9,15 @@ use super::super::tests::{
 };
 use super::interactions_input;
 use tog_conversation::{
-    AssistantResponse, ConversationEventPayload, ConversationHistory, ConversationId, ModelData,
-    ModelId, ModelRequest, ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse,
-    TurnStart,
+    AssistantResponse, Conversation, ConversationEventPayload, ConversationHistory, ConversationId,
+    ConversationView, InterpretedEvent, ModelData, ModelId, ModelRequest, ModelSource, Observation,
+    ObservationSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart,
 };
 use tog_tool::ToolName;
+
+fn interpreted(conversation: &dyn Conversation) -> Vec<InterpretedEvent> {
+    ConversationView::latest(conversation).history()
+}
 
 #[test]
 fn interactions_input_projects_canonical_events_in_order() {
@@ -32,7 +37,7 @@ fn interactions_input_projects_canonical_events_in_order() {
     ])
     .expect("the conversation should be valid");
 
-    let input = interactions_input(conversation.events(), &source());
+    let input = interactions_input(&interpreted(&conversation), &HashMap::new(), &source());
     assert_eq!(
         input,
         json!([
@@ -103,7 +108,11 @@ fn interactions_input_replays_thought_then_outputs_and_tool_results() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        interactions_input(conversation.events(), &source()),
+        interactions_input(
+            &interpreted(&conversation),
+            &super::model_request_sources(conversation.events()),
+            &source(),
+        ),
         json!([
             {
                 "type": "user_input",
@@ -156,7 +165,7 @@ fn interactions_input_skips_incompatible_thought_and_keeps_portable_outputs() {
             .expect("the conversation should be valid");
 
     assert_eq!(
-        interactions_input(conversation.events(), &source()),
+        interactions_input(&interpreted(&conversation), &HashMap::new(), &source()),
         json!([
             {
                 "type": "user_input",
@@ -201,7 +210,7 @@ fn interactions_input_falls_back_to_the_event_id_when_no_provider_call_id() {
     ])
     .expect("the conversation should be valid");
 
-    let input = interactions_input(conversation.events(), &source());
+    let input = interactions_input(&interpreted(&conversation), &HashMap::new(), &source());
     assert_eq!(
         input[1]["id"],
         tool_request_id.to_string(),
@@ -254,7 +263,7 @@ fn interactions_input_skips_thought_from_a_different_model() {
             .expect("the conversation should be valid");
 
     assert_eq!(
-        interactions_input(conversation.events(), &source()),
+        interactions_input(&interpreted(&conversation), &HashMap::new(), &source()),
         json!([
             {
                 "type": "user_input",
@@ -292,5 +301,38 @@ fn provider_tools_translate_definitions_without_dropping_schema_metadata() {
             .get("$schema")
             .is_some(),
         "the recorded definition must keep its schema metadata"
+    );
+}
+
+#[test]
+fn interactions_input_translates_observation_items() {
+    let interpreted = vec![
+        InterpretedEvent::Observation(
+            Observation::try_new(
+                ObservationSource::try_new("cli.working_directory".to_owned())
+                    .expect("the observation source should be valid"),
+                "/projects".to_owned(),
+            )
+            .expect("the observation should be valid"),
+        ),
+        InterpretedEvent::ObservationRemoved(
+            ObservationSource::try_new("time.current".to_owned())
+                .expect("the observation source should be valid"),
+        ),
+    ];
+
+    assert_eq!(
+        interactions_input(&interpreted, &HashMap::new(), &source()),
+        json!([
+            {
+                "type": "user_input",
+                "content": [{ "type": "text", "text": "[Observation] [cli.working_directory]: /projects" }]
+            },
+            {
+                "type": "user_input",
+                "content": [{ "type": "text", "text": "[Observation removed] time.current" }]
+            }
+        ]),
+        "the driver must translate observation and removal items"
     );
 }
