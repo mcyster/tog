@@ -15,7 +15,7 @@ implied by accepting the separation of responsibilities.
 | Concept | Question | Contract |
 | --- | --- | --- |
 | `ConversationLog` | What happened, and in what order did Tog record it? | One durable, append-only sequence per conversation. It includes arrivals, decisions and outcomes. |
-| `Conversation` | In what order did inputs become part of the work? | A deterministic, append-only logical sequence derived from a committed log prefix. |
+| `Conversation` | In what order did inputs become part of the work? | A consistent, append-only sequence. Replaying recorded decisions preserves the order of earlier inputs so drivers can reuse the same prompt prefix for model caching. |
 | `ConversationView` | What was true at a particular point? | An immutable, inclusive bound on the logical conversation with queries for effective state. |
 
 The store commits batches against an expected log head. It preserves identity,
@@ -61,7 +61,7 @@ At 8 both messages are pending. At 10 only message 6 remains pending.
 At 15 message 6 still carries its original receipt time. A view of turn 1
 must never gain message 6, even after restarting or loading the entire log.
 
-### Stable prefixes
+### Preserve the prompt prefix for model caching
 
 For every committed prefix A of log B, the conversation derived from A must
 be a prefix of the conversation derived from B. A later decision may append
@@ -75,10 +75,15 @@ items must identify the whole batch. A raw comparison of event IDs or
 receipt times cannot select it. Reject unknown boundaries. Keep a previous
 view unchanged when the log grows.
 
-For unchanged provider configuration, preserve the rendered prefix wherever
-the provider protocol permits. Test the serialized requests as well as domain
-order. A replaced instruction set or tool definition may change a provider's
-leading input. Stable logical order alone cannot guarantee a cache hit.
+Consistent order matters even when two orders mean the same thing. If a
+driver renders the working directory before the time, replay must preserve
+that order. Swapping them can invalidate cache reuse from that point onward.
+
+For the same driver and unchanged configuration, render the same bounded
+input identically across restarts. When the conversation grows, preserve
+the exact earlier prompt prefix wherever the provider protocol permits.
+Replacing instructions or tool definitions can legitimately change the
+prefix. The provider decides whether a matching prefix gets a cache hit.
 
 ## What admits work
 
@@ -184,6 +189,9 @@ turn. Events before the first turn and between turns need no synthetic turn.
 5. **Verify each driver.** For every prefix in the example, compare incremental
    processing with a fresh replay. Assert prefix preservation, historical
    input stability, provider-specific replay and valid tool call/result pairs.
+   Compare the ordered, serialized model inputs across restarts and successive
+   calls. Include two observations at one boundary to catch unstable ordering.
+   Exclude transport metadata such as request IDs from the comparison.
    Update the architecture and event vocabulary as each slice lands.
 
 The [durable execution design](../designs/execute-commands-durably.md) covers
