@@ -6,6 +6,7 @@ use super::Conversation;
 use crate::conversation::Context;
 use crate::conversation::events::{
     ConversationEvent, ConversationEventId, ConversationEventPayload, InstructionSet, Observation,
+    ObservationSource,
 };
 use crate::conversation::interpreted::{InterpretedEvent, interpreted_history};
 use tog_tool::ToolsetDefinition;
@@ -49,6 +50,25 @@ impl<'a> ConversationView<'a> {
 
     pub fn observations(&self) -> Vec<Observation> {
         effective_observations(self.events)
+    }
+
+    pub fn observation(&self, source: &ObservationSource) -> Option<&Observation> {
+        for event in self.events.iter().rev() {
+            match event.payload() {
+                ConversationEventPayload::Observation(observation)
+                    if observation.source() == source =>
+                {
+                    return Some(observation);
+                }
+                ConversationEventPayload::ObservationRemoved(removal)
+                    if removal.source() == source =>
+                {
+                    return None;
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     pub fn history(&self) -> Vec<InterpretedEvent> {

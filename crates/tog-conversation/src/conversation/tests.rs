@@ -1172,3 +1172,84 @@ fn observations_reflect_the_effective_state() {
         "observations reflect the effective state at the view"
     );
 }
+
+#[test]
+fn observation_returns_the_effective_value_for_a_source() {
+    let conversation_id = ConversationId::new();
+    let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
+    let second_user = user_event(conversation_id, "two");
+    let second_turn = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(
+            Some(second_user.id()),
+            second_user.id(),
+        )),
+    );
+    let second_request = model_request(conversation_id, second_turn.id(), second_user.id());
+    let first_turn_id = first_turn.id();
+    let source = ObservationSource::try_new("cli.working_directory".to_owned())
+        .expect("the observation source should be valid");
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        first_user,
+        first_turn,
+        first_request,
+        turn_end_event(conversation_id, first_turn_id),
+        observation_set_event(conversation_id, "cli.working_directory", "/b"),
+        second_user,
+        second_turn,
+        second_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    let effective = view
+        .observation(&source)
+        .expect("the observation should be present");
+    assert_eq!(
+        (effective.source().as_str(), effective.content()),
+        ("cli.working_directory", "/b")
+    );
+}
+
+#[test]
+fn observation_returns_none_after_a_removal_or_before_any_set() {
+    let conversation_id = ConversationId::new();
+    let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
+    let second_user = user_event(conversation_id, "two");
+    let second_turn = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(
+            Some(second_user.id()),
+            second_user.id(),
+        )),
+    );
+    let second_request = model_request(conversation_id, second_turn.id(), second_user.id());
+    let first_turn_id = first_turn.id();
+    let source = ObservationSource::try_new("cli.working_directory".to_owned())
+        .expect("the observation source should be valid");
+    let absent = ObservationSource::try_new("time.current".to_owned())
+        .expect("the observation source should be valid");
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        first_user,
+        first_turn,
+        first_request,
+        turn_end_event(conversation_id, first_turn_id),
+        observation_removal_event(conversation_id, "cli.working_directory"),
+        second_user,
+        second_turn,
+        second_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    assert!(
+        view.observation(&source).is_none(),
+        "a removed observation must not be effective"
+    );
+    assert!(
+        view.observation(&absent).is_none(),
+        "a never-set observation must not be effective"
+    );
+}
