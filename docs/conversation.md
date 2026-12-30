@@ -307,23 +307,19 @@ and `content`. An `Observation` event establishes an observation; an
 
 Observations are descriptive, not prescriptive. For model input,
 `ConversationView::history()` interprets the recorded events chronologically and
-uses `TurnStart` as the boundary that establishes the effective environment for
-a turn. Observation changes are consolidated between successive turn boundaries:
-changes recorded during an active turn become effective at the following
-`TurnStart`, so multiple model invocations within a turn operate under a
-consistent environment. The interpretation appends newly established and
-changed observations and removals for previously visible observations no longer
-present, and omits unchanged observations. It may present an observation after
-the triggering user message, which is acceptable. `ConversationView::observations()`
-exposes the effective observation set, bounded at the last `TurnStart`.
+preserves their received order. Observation events are passed through exactly
+where they occurred, so the interpreted sequence is a non-reorganizing
+translation of the recorded event history. This preserves stable provider
+caching, which depends on sending events in the order received.
+`ConversationView::observations()` exposes the effective observation set for
+consumers that need the current state; model drivers do not use it.
 
 Model drivers translate the interpreted sequence into provider input, rendering
 each observation as labeled descriptive content distinct from both the
-instruction channel and user-authored messages. Observation consolidation and
-boundary handling live in the interpretation, not in the drivers, and a driver
-never re-derives them. Observations never acquire instructional authority. How
-observations are produced, such as reading the working directory or the current
-time, is separate work and is not part of this model.
+instruction channel and user-authored messages. Observations never acquire
+instructional authority. How observations are produced, such as reading the
+working directory or the current time, is separate work and is not part of this
+model.
 
 ### Tools
 

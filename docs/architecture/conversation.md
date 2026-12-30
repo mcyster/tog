@@ -79,23 +79,18 @@ clears them.
 agent operates. An `Observation` carries a mandatory non-empty `source` that is
 its identity, and `content`. An `Observation` event establishes an observation;
 an `ObservationRemoved` event carries the source and removes the observation.
-`ConversationView::observations()` exposes the effective observation set,
-bounded at the last `TurnStart`: observation changes recorded during an active
-turn become effective at the following turn, so multiple model invocations
-within a turn operate under a consistent environment.
+`ConversationView::observations()` exposes the effective observation set for
+consumers that need the current state; model drivers do not use it.
 
 For model input, `ConversationView::history()` interprets the recorded events
-chronologically and uses `TurnStart` as the boundary that establishes the
-effective environment for a turn. The interpretation consolidates observation
-changes between successive turn boundaries, appending newly established and
-changed observations and removals for previously visible observations no longer
-present, and omitting unchanged observations. It is built by appending only;
-observations may follow the triggering user in the interpreted history. Model
-drivers translate this interpreted sequence into provider input, rendering
-observations as labeled descriptive content distinct from the instruction
-channel and from user-authored messages; observations never acquire
-instructional authority. How observations are produced is not part of this
-boundary.
+chronologically and preserves their received order. Observation events are
+passed through exactly where they occurred, so the interpreted sequence is a
+non-reorganizing translation of the recorded event history; this preserves
+stable provider caching. Model drivers translate this interpreted sequence into
+provider input, rendering observations as labeled descriptive content distinct
+from the instruction channel and from user-authored messages; observations never
+acquire instructional authority. How observations are produced is not part of
+this boundary.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification

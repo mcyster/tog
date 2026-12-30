@@ -931,7 +931,7 @@ fn describe_history(history: &[InterpretedEvent]) -> Vec<String> {
 }
 
 #[test]
-fn history_establishes_observations_at_a_turn_start() {
+fn history_preserves_the_received_order_of_observation_events() {
     let conversation_id = ConversationId::new();
     let (user, turn_start, model_request) = turn_and_request(conversation_id, "Test prompt");
     let conversation = ConversationHistory::from_events(vec![
@@ -946,13 +946,13 @@ fn history_establishes_observations_at_a_turn_start() {
 
     assert_eq!(
         describe_history(&history),
-        vec!["user", "observation cli.working_directory = /projects"],
-        "an observation before a turn is established at the turn, following the user"
+        vec!["observation cli.working_directory = /projects", "user"],
+        "an observation recorded before the user must appear before it"
     );
 }
 
 #[test]
-fn history_defers_observation_changes_during_a_turn_to_the_following_turn() {
+fn history_presents_observation_events_in_received_order() {
     let conversation_id = ConversationId::new();
     let user = user_event(conversation_id, "one");
     let turn_start = complete(
@@ -992,17 +992,17 @@ fn history_defers_observation_changes_during_a_turn_to_the_following_turn() {
     assert_eq!(
         describe_history(&history),
         vec![
-            "user",
             "observation cli.working_directory = /a",
             "user",
             "observation cli.working_directory = /b",
+            "user",
         ],
-        "an observation change during an active turn becomes effective at the following turn"
+        "observation events must appear where they were recorded"
     );
 }
 
 #[test]
-fn history_omits_a_change_that_returns_to_the_previous_value() {
+fn history_passes_each_observation_event_through() {
     let conversation_id = ConversationId::new();
     let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
     let second_user = user_event(conversation_id, "two");
@@ -1033,13 +1033,19 @@ fn history_omits_a_change_that_returns_to_the_previous_value() {
 
     assert_eq!(
         describe_history(&history),
-        vec!["user", "observation cli.working_directory = /a", "user"],
-        "a change that returns to the previously visible value must be omitted"
+        vec![
+            "observation cli.working_directory = /a",
+            "user",
+            "observation cli.working_directory = /b",
+            "observation cli.working_directory = /a",
+            "user",
+        ],
+        "each observation event must be passed through as recorded"
     );
 }
 
 #[test]
-fn history_emits_an_observation_removal_only_when_previously_visible() {
+fn history_passes_an_observation_removal_through() {
     let conversation_id = ConversationId::new();
     let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
     let second_user = user_event(conversation_id, "two");
@@ -1070,17 +1076,17 @@ fn history_emits_an_observation_removal_only_when_previously_visible() {
     assert_eq!(
         describe_history(&history),
         vec![
-            "user",
             "observation cli.working_directory = /a",
             "user",
             "removed cli.working_directory",
+            "user",
         ],
-        "an observation removal must be emitted only when the observation was previously visible"
+        "an observation removal event must appear where it was recorded"
     );
 }
 
 #[test]
-fn history_keeps_model_invocations_within_a_turn_on_a_consistent_environment() {
+fn history_presents_observation_events_to_later_in_turn_invocations() {
     let conversation_id = ConversationId::new();
     let user = user_event(conversation_id, "one");
     let turn_start = complete(
@@ -1112,18 +1118,22 @@ fn history_keeps_model_invocations_within_a_turn_on_a_consistent_environment() {
 
     assert_eq!(
         describe_history(&first_view),
-        vec!["user", "observation cli.working_directory = /a"],
-        "the first invocation must see the environment established at its turn"
+        vec!["observation cli.working_directory = /a", "user"],
+        "the first invocation sees the events recorded before it"
     );
     assert_eq!(
         describe_history(&second_view),
-        vec!["user", "observation cli.working_directory = /a"],
-        "a later invocation in the same turn must see the same environment"
+        vec![
+            "observation cli.working_directory = /a",
+            "user",
+            "observation cli.working_directory = /b",
+        ],
+        "a later invocation in the same turn sees the observation event recorded before it"
     );
 }
 
 #[test]
-fn observations_follow_turn_boundary_semantics() {
+fn observations_reflect_the_effective_state() {
     let conversation_id = ConversationId::new();
     let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
     let second_user = user_event(conversation_id, "two");
@@ -1159,6 +1169,6 @@ fn observations_follow_turn_boundary_semantics() {
             .map(|value| (value.source().as_str(), value.content()))
             .collect::<Vec<_>>(),
         vec![("cli.working_directory", "/a")],
-        "observations must be bounded at the last turn start"
+        "observations reflect the effective state at the view"
     );
 }

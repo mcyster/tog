@@ -61,20 +61,16 @@ identity is the source itself, not a separate identifier.
 
 `ConversationView::history()` returns the interpreted history as owned
 `InterpretedEvent` values, carrying the model-facing content (user, assistant,
-tool request and response, model-specific events) plus consolidated observation
-changes. The interpretation walks the recorded events, maintains the effective
-observations and the observations visible at the previous turn boundary, and uses
-`TurnStart` as the boundary that establishes the effective environment for a
-turn. At each `TurnStart` it appends newly established and changed observations
-and removals for previously visible observations no longer present, and omits
-unchanged observations. Changes recorded during an active turn remain pending
-until the following `TurnStart`, so multiple model invocations within a turn
-operate under a consistent environment. The interpreted history is constructed
-exclusively by appending items; observations may follow the triggering user.
+tool request and response, model-specific events) plus observation events. The
+interpretation preserves the received order of the recorded events: each
+`Observation` and `ObservationRemoved` event is passed through exactly where it
+occurred. The interpreted sequence is a non-reorganizing translation of the
+recorded event history, which preserves stable provider caching that depends on
+sending events in the order received.
 
-`ConversationView::observations()` exposes the effective observation set,
-bounded at the last `TurnStart`. `TurnInput::history()` delegates to the view's
-interpretation.
+`ConversationView::observations()` exposes the effective observation set for
+consumers that need the current state; model drivers do not use it.
+`TurnInput::history()` delegates to the view's interpretation.
 
 Model drivers consume the interpreted history and translate each item to
 provider input, rendering `Observation` items as `[Observation] [source]:

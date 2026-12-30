@@ -82,9 +82,8 @@ fn latest_instructions(events: &[ConversationEvent]) -> Option<&InstructionSet> 
 }
 
 fn effective_observations(events: &[ConversationEvent]) -> Vec<Observation> {
-    let boundary = last_turn_start_index(events).unwrap_or(events.len());
     let mut effective: Vec<Observation> = Vec::new();
-    for event in &events[..boundary] {
+    for event in events {
         match event.payload() {
             ConversationEventPayload::Observation(observation) => {
                 if let Some(existing) = effective
@@ -103,12 +102,6 @@ fn effective_observations(events: &[ConversationEvent]) -> Vec<Observation> {
         }
     }
     effective
-}
-
-fn last_turn_start_index(events: &[ConversationEvent]) -> Option<usize> {
-    events
-        .iter()
-        .rposition(|event| matches!(event.payload(), ConversationEventPayload::TurnStart(_)))
 }
 
 #[derive(Debug, Eq, PartialEq)]
