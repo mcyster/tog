@@ -59,18 +59,20 @@ tool results; and generic environment or context management frameworks.
 events carry an `ObservationSource`. Following the instruction model, the
 identity is the source itself, not a separate identifier.
 
-`ConversationView::history()` returns the interpreted history as owned
-`InterpretedEvent` values, carrying the model-facing content (user, assistant,
-tool request and response, model-specific events) plus observation events. The
-interpretation preserves the received order of the recorded events: each
-`Observation` and `ObservationRemoved` event is passed through exactly where it
-occurred. The interpreted sequence is a non-reorganizing translation of the
+`TurnInput::events()` exposes the conversation events available to a model
+driver as `ModelInputEvent` values, carrying the model-facing content (user,
+assistant, model request and response, tool request and response,
+model-specific events) plus observation events, in the received order of the
+recorded events. The model input is a non-reorganizing translation of the
 recorded event history, which preserves stable provider caching that depends on
-sending events in the order received.
+sending events in the order received. Model drivers consume these events and
+translate them into provider input; they do not access raw conversation events.
+`instructions()`, `tools()`, and `model_request_id()` remain available
+separately.
 
-`ConversationView::observations()` exposes the effective observation set for
-consumers that need the current state; model drivers do not use it.
-`TurnInput::history()` delegates to the view's interpretation.
+`ConversationView::observation(source)` returns the latest effective observation
+for a source, or `None` if it was removed or never recorded, supporting
+observation reconciliation without constructing the complete effective set.
 
 Model drivers consume the interpreted history and translate each item to
 provider input, rendering `Observation` items as `[Observation] [source]:

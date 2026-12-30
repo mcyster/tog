@@ -11,14 +11,14 @@ use schemars::Schema;
 use serde_json::{Map, Value, json};
 
 use tog_conversation::{
-    AssistantResponse, ConversationEventId, InstructionSet, InterpretedEvent,
-    InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
+    AssistantResponse, ConversationEventId, InstructionSet, InvalidAssistantResponse,
+    InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest, ModelContinuation,
+    ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
+    ToolRequest, Usage, UserContent,
 };
 use tog_model_driver::{
-    ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
-    TurnInput,
+    ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelInputEvent,
+    ModelOutputStream, TurnInput,
 };
 use tog_tool::{FailureCategory, OperationFailure, ToolName};
 
@@ -126,7 +126,8 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
-        let messages = chat_messages(&input.history(), input.instructions());
+        let events: Vec<ModelInputEvent> = input.events().collect();
+        let messages = chat_messages(&events, input.instructions());
         request_body.insert("messages".to_owned(), messages);
         let provider_tools = input
             .tools()
@@ -211,11 +212,8 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
     }
 }
 
-fn chat_messages(
-    interpreted: &[InterpretedEvent],
-    instruction_set: Option<&InstructionSet>,
-) -> Value {
-    let provider_call_ids = provider_tool_call_ids(interpreted);
+fn chat_messages(events: &[ModelInputEvent], instruction_set: Option<&InstructionSet>) -> Value {
+    let provider_call_ids = provider_tool_call_ids(events);
     let mut messages = Vec::<Value>::new();
     if let Some(rendered_instructions) = render_instructions(instruction_set) {
         messages.push(json!({
@@ -224,9 +222,9 @@ fn chat_messages(
         }));
     }
     let mut open_assistant: Option<(usize, ConversationEventId)> = None;
-    for item in interpreted {
-        let content = match item {
-            InterpretedEvent::User { user, .. } => {
+    for event in events {
+        let content = match event {
+            ModelInputEvent::User { user, .. } => {
                 let text = user
                     .content()
                     .iter()
@@ -237,12 +235,12 @@ fn chat_messages(
                     .join("\n");
                 Some(json!({ "role": "user", "content": text }))
             }
-            InterpretedEvent::Assistant { response, .. } => {
+            ModelInputEvent::AssistantResponse { response, .. } => {
                 let message = json!({ "role": "assistant", "content": response.content() });
                 open_assistant = Some((messages.len(), response.model_request_id()));
                 Some(message)
             }
-            InterpretedEvent::ToolRequest { id, request } => {
+            ModelInputEvent::ToolRequest { id, request } => {
                 let call_id = provider_call_ids
                     .get(id)
                     .cloned()
@@ -281,7 +279,7 @@ fn chat_messages(
                     }
                 }
             }
-            InterpretedEvent::ToolResponse { response, .. } => {
+            ModelInputEvent::ToolResponse { response, .. } => {
                 let call_id = provider_call_ids
                     .get(&response.tool_request_id())
                     .cloned()
@@ -294,7 +292,7 @@ fn chat_messages(
                         .expect("the tool response outcome should serialize"),
                 }))
             }
-            InterpretedEvent::Observation(observation) => Some(json!({
+            ModelInputEvent::Observation { observation, .. } => Some(json!({
                 "role": "user",
                 "content": format!(
                     "[Observation] [{}]: {}",
@@ -302,11 +300,13 @@ fn chat_messages(
                     observation.content()
                 ),
             })),
-            InterpretedEvent::ObservationRemoved(source) => Some(json!({
+            ModelInputEvent::ObservationRemoved { source, .. } => Some(json!({
                 "role": "user",
                 "content": format!("[Observation removed] {source}"),
             })),
-            InterpretedEvent::ModelSpecific { .. } => None,
+            ModelInputEvent::ModelRequest { .. }
+            | ModelInputEvent::ModelResponse { .. }
+            | ModelInputEvent::ModelSpecificEvent { .. } => None,
         };
         if let Some(content) = content {
             messages.push(content);
@@ -347,13 +347,11 @@ fn render_instructions(instruction_set: Option<&InstructionSet>) -> Option<Strin
     Some(rendered)
 }
 
-fn provider_tool_call_ids(
-    interpreted: &[InterpretedEvent],
-) -> HashMap<ConversationEventId, String> {
-    interpreted
+fn provider_tool_call_ids(events: &[ModelInputEvent]) -> HashMap<ConversationEventId, String> {
+    events
         .iter()
-        .filter_map(|item| match item {
-            InterpretedEvent::ToolRequest { id, request } => {
+        .filter_map(|event| match event {
+            ModelInputEvent::ToolRequest { id, request } => {
                 provider_tool_call_id(request).map(|call_id| (*id, call_id))
             }
             _ => None,

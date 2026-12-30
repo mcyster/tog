@@ -9,16 +9,26 @@ use serde_json::{Map, Value, json};
 
 use tog_conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
-    ConversationEventPayload, ConversationHistory, ConversationId, ConversationView, Instruction,
-    InstructionSet, InterpretedEvent, ModelContinuation, ModelData, ModelId, ModelOutcome,
-    ModelRequest, ModelSource, ModelSpecificEvent, Observation, ObservationSource, ProviderId,
-    ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
+    ConversationEventPayload, ConversationHistory, ConversationId, Instruction, InstructionSet,
+    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelSource,
+    ModelSpecificEvent, Observation, ObservationSource, ProviderId, ToolOutcome, ToolRequest,
+    ToolResponse, TurnStart, User, UserContent,
 };
-use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
+use tog_model_driver::{
+    ModelDriver, ModelDriverOutput, ModelInputEvent, ModelOutputStream, TurnInput,
+};
 use tog_tool::{FailureCategory, ToolDefinition, ToolName};
 
-fn interpreted(conversation: &dyn Conversation) -> Vec<InterpretedEvent> {
-    ConversationView::latest(conversation).history()
+fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'a>> {
+    let boundary = conversation
+        .events()
+        .last()
+        .map(|event| event.id())
+        .expect("the conversation has events");
+    TurnInput::new(conversation, ConversationEventId::new(), boundary)
+        .expect("the input boundary should resolve")
+        .events()
+        .collect()
 }
 
 use super::{
@@ -109,7 +119,7 @@ fn semantic_input_projects_canonical_events_and_ignores_auxiliary_records() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        semantic_input(&interpreted(&conversation)),
+        semantic_input(&input_events(&conversation)),
         json!([
             { "role": "user", "content": "Hello" },
             { "role": "assistant", "content": "Hello." }
@@ -196,7 +206,7 @@ fn semantic_input_reconstructs_tool_requests_and_responses() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        semantic_input(&interpreted(&conversation)),
+        semantic_input(&input_events(&conversation)),
         json!([
             { "role": "user", "content": "Run pwd" },
             {
@@ -850,23 +860,27 @@ async fn a_context_limit_http_response_becomes_a_failed_terminal() {
 
 #[test]
 fn semantic_input_translates_observation_items() {
-    let interpreted = vec![
-        InterpretedEvent::Observation(
-            Observation::try_new(
-                ObservationSource::try_new("cli.working_directory".to_owned())
-                    .expect("the observation source should be valid"),
-                "/projects".to_owned(),
-            )
-            .expect("the observation should be valid"),
-        ),
-        InterpretedEvent::ObservationRemoved(
-            ObservationSource::try_new("time.current".to_owned())
-                .expect("the observation source should be valid"),
-        ),
+    let observation = Observation::try_new(
+        ObservationSource::try_new("cli.working_directory".to_owned())
+            .expect("the observation source should be valid"),
+        "/projects".to_owned(),
+    )
+    .expect("the observation should be valid");
+    let removed = ObservationSource::try_new("time.current".to_owned())
+        .expect("the observation source should be valid");
+    let events = vec![
+        ModelInputEvent::Observation {
+            id: ConversationEventId::new(),
+            observation: &observation,
+        },
+        ModelInputEvent::ObservationRemoved {
+            id: ConversationEventId::new(),
+            source: &removed,
+        },
     ];
 
     assert_eq!(
-        semantic_input(&interpreted),
+        semantic_input(&events),
         json!([
             { "role": "user", "content": "[Observation] [cli.working_directory]: /projects" },
             { "role": "user", "content": "[Observation removed] time.current" }

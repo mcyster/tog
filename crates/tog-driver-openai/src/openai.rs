@@ -12,14 +12,14 @@ use schemars::Schema;
 use serde_json::{Map, Value, json};
 
 use tog_conversation::{
-    AssistantResponse, ConversationEventId, InstructionSet, InterpretedEvent,
-    InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest,
-    ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource,
-    ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
+    AssistantResponse, ConversationEventId, InstructionSet, InvalidAssistantResponse,
+    InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest, ModelContinuation,
+    ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
+    ToolRequest, Usage, UserContent,
 };
 use tog_model_driver::{
-    ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
-    TurnInput,
+    ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelInputEvent,
+    ModelOutputStream, TurnInput,
 };
 use tog_tool::{FailureCategory, OperationFailure, ToolName};
 
@@ -122,7 +122,8 @@ impl ModelDriver for OpenAiModelDriver {
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
-        request_body.insert("input".to_owned(), semantic_input(&input.history()));
+        let events: Vec<ModelInputEvent> = input.events().collect();
+        request_body.insert("input".to_owned(), semantic_input(&events));
         if let Some(rendered_instructions) = render_instructions(input.instructions()) {
             request_body.insert(
                 "instructions".to_owned(),
@@ -214,12 +215,12 @@ impl ModelDriver for OpenAiModelDriver {
     }
 }
 
-fn semantic_input(interpreted: &[InterpretedEvent]) -> Value {
-    let provider_call_ids = provider_tool_call_ids(interpreted);
-    let input = interpreted
+fn semantic_input(events: &[ModelInputEvent]) -> Value {
+    let provider_call_ids = provider_tool_call_ids(events);
+    let input = events
         .iter()
-        .filter_map(|item| match item {
-            InterpretedEvent::User { user, .. } => {
+        .filter_map(|event| match event {
+            ModelInputEvent::User { user, .. } => {
                 let text = user
                     .content()
                     .iter()
@@ -230,18 +231,18 @@ fn semantic_input(interpreted: &[InterpretedEvent]) -> Value {
                     .join("\n");
                 Some(json!({ "role": "user", "content": text }))
             }
-            InterpretedEvent::Assistant { response, .. } => {
+            ModelInputEvent::AssistantResponse { response, .. } => {
                 Some(json!({ "role": "assistant", "content": response.content() }))
             }
-            InterpretedEvent::ToolRequest { id, request } => Some(provider_tool_request_input(
+            ModelInputEvent::ToolRequest { id, request } => Some(provider_tool_request_input(
                 *id,
                 request,
                 &provider_call_ids,
             )),
-            InterpretedEvent::ToolResponse { response, .. } => {
+            ModelInputEvent::ToolResponse { response, .. } => {
                 Some(provider_tool_response_input(response, &provider_call_ids))
             }
-            InterpretedEvent::Observation(observation) => Some(json!({
+            ModelInputEvent::Observation { observation, .. } => Some(json!({
                 "role": "user",
                 "content": format!(
                     "[Observation] [{}]: {}",
@@ -249,11 +250,13 @@ fn semantic_input(interpreted: &[InterpretedEvent]) -> Value {
                     observation.content()
                 ),
             })),
-            InterpretedEvent::ObservationRemoved(source) => Some(json!({
+            ModelInputEvent::ObservationRemoved { source, .. } => Some(json!({
                 "role": "user",
                 "content": format!("[Observation removed] {source}"),
             })),
-            InterpretedEvent::ModelSpecific { .. } => None,
+            ModelInputEvent::ModelRequest { .. }
+            | ModelInputEvent::ModelResponse { .. }
+            | ModelInputEvent::ModelSpecificEvent { .. } => None,
         })
         .collect::<Vec<_>>();
     Value::Array(input)
@@ -289,13 +292,11 @@ fn render_instructions(instruction_set: Option<&InstructionSet>) -> Option<Strin
     Some(rendered)
 }
 
-fn provider_tool_call_ids(
-    interpreted: &[InterpretedEvent],
-) -> HashMap<ConversationEventId, String> {
-    interpreted
+fn provider_tool_call_ids(events: &[ModelInputEvent]) -> HashMap<ConversationEventId, String> {
+    events
         .iter()
-        .filter_map(|item| match item {
-            InterpretedEvent::ToolRequest { id, request } => {
+        .filter_map(|event| match event {
+            ModelInputEvent::ToolRequest { id, request } => {
                 Some((*id, provider_tool_call_id(request)))
             }
             _ => None,

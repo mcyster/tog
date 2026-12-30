@@ -2,22 +2,29 @@ use std::str::FromStr;
 
 use serde_json::{Map, json};
 
-use std::collections::HashMap;
-
 use super::super::PROVIDER_PAYLOAD_VERSION;
 use super::super::tests::{
     conversation_event, reasoning_event, source, tool_definition, turn_and_request, user_event,
 };
 use super::responses_input;
 use tog_conversation::{
-    AssistantResponse, Conversation, ConversationEventPayload, ConversationHistory, ConversationId,
-    ConversationView, InterpretedEvent, ModelData, ModelId, ModelRequest, ModelSource, Observation,
-    ObservationSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart,
+    AssistantResponse, Conversation, ConversationEventId, ConversationEventPayload,
+    ConversationHistory, ConversationId, ModelData, ModelId, ModelRequest, ModelSource,
+    Observation, ObservationSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart,
 };
+use tog_model_driver::{ModelInputEvent, TurnInput};
 use tog_tool::ToolName;
 
-fn interpreted(conversation: &dyn Conversation) -> Vec<InterpretedEvent> {
-    ConversationView::latest(conversation).history()
+fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'a>> {
+    let boundary = conversation
+        .events()
+        .last()
+        .map(|event| event.id())
+        .expect("the conversation has events");
+    TurnInput::new(conversation, ConversationEventId::new(), boundary)
+        .expect("the input boundary should resolve")
+        .events()
+        .collect()
 }
 
 #[test]
@@ -38,7 +45,7 @@ fn responses_input_projects_canonical_events_in_order() {
     ])
     .expect("the conversation should be valid");
 
-    let input = responses_input(&interpreted(&conversation), &HashMap::new(), &source());
+    let input = responses_input(&input_events(&conversation), &source());
     assert_eq!(
         input,
         json!([
@@ -122,11 +129,7 @@ fn responses_input_replays_reasoning_then_each_model_call_outputs_and_tool_resul
     .expect("the conversation should be valid");
 
     assert_eq!(
-        responses_input(
-            &interpreted(&conversation),
-            &super::model_request_sources(conversation.events()),
-            &source(),
-        ),
+        responses_input(&input_events(&conversation), &source(),),
         json!([
             {
                 "type": "message",
@@ -188,7 +191,7 @@ fn responses_input_skips_incompatible_reasoning_items_and_keeps_portable_outputs
             .expect("the conversation should be valid");
 
     assert_eq!(
-        responses_input(&interpreted(&conversation), &HashMap::new(), &source()),
+        responses_input(&input_events(&conversation), &source()),
         json!([
             {
                 "type": "message",
@@ -234,7 +237,7 @@ fn responses_input_falls_back_to_the_event_id_when_no_provider_call_id() {
     ])
     .expect("the conversation should be valid");
 
-    let input = responses_input(&interpreted(&conversation), &HashMap::new(), &source());
+    let input = responses_input(&input_events(&conversation), &source());
     assert_eq!(
         input[1]["call_id"],
         tool_request_id.to_string(),
@@ -288,7 +291,7 @@ fn responses_input_skips_reasoning_from_a_different_model() {
             .expect("the conversation should be valid");
 
     assert_eq!(
-        responses_input(&interpreted(&conversation), &HashMap::new(), &source()),
+        responses_input(&input_events(&conversation), &source()),
         json!([
             {
                 "type": "message",
@@ -332,23 +335,27 @@ fn provider_tools_translate_definitions_without_dropping_schema_metadata() {
 
 #[test]
 fn responses_input_translates_observation_items() {
-    let interpreted = vec![
-        InterpretedEvent::Observation(
-            Observation::try_new(
-                ObservationSource::try_new("cli.working_directory".to_owned())
-                    .expect("the observation source should be valid"),
-                "/projects".to_owned(),
-            )
-            .expect("the observation should be valid"),
-        ),
-        InterpretedEvent::ObservationRemoved(
-            ObservationSource::try_new("time.current".to_owned())
-                .expect("the observation source should be valid"),
-        ),
+    let observation = Observation::try_new(
+        ObservationSource::try_new("cli.working_directory".to_owned())
+            .expect("the observation source should be valid"),
+        "/projects".to_owned(),
+    )
+    .expect("the observation should be valid");
+    let removed = ObservationSource::try_new("time.current".to_owned())
+        .expect("the observation source should be valid");
+    let events = vec![
+        ModelInputEvent::Observation {
+            id: ConversationEventId::new(),
+            observation: &observation,
+        },
+        ModelInputEvent::ObservationRemoved {
+            id: ConversationEventId::new(),
+            source: &removed,
+        },
     ];
 
     assert_eq!(
-        responses_input(&interpreted, &HashMap::new(), &source()),
+        responses_input(&events, &source()),
         json!([
             {
                 "type": "message",

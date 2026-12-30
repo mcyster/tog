@@ -1,9 +1,11 @@
 mod error;
+mod model_input_event;
 mod output;
 #[cfg(test)]
 mod tests;
 mod turn_input;
 
+pub use model_input_event::ModelInputEvent;
 pub use output::{ModelDriverOutput, ModelDriverOutputBatch};
 pub use turn_input::TurnInput;
 

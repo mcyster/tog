@@ -10,15 +10,25 @@ use serde_json::{Map, Value, json};
 use tog_conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
     ConversationEventPayload, ConversationEventPersistence, ConversationHistory, ConversationId,
-    ConversationView, Instruction, InstructionSet, InterpretedEvent, ModelContinuation, ModelData,
-    ModelId, ModelOutcome, ModelRequest, ModelSource, Observation, ObservationSource, ProviderId,
-    ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
+    Instruction, InstructionSet, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest,
+    ModelSource, Observation, ObservationSource, ProviderId, ToolOutcome, ToolRequest,
+    ToolResponse, TurnStart, User, UserContent,
 };
-use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
+use tog_model_driver::{
+    ModelDriver, ModelDriverOutput, ModelInputEvent, ModelOutputStream, TurnInput,
+};
 use tog_tool::{FailureCategory, ToolDefinition, ToolName};
 
-fn interpreted(conversation: &dyn Conversation) -> Vec<InterpretedEvent> {
-    ConversationView::latest(conversation).history()
+fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'a>> {
+    let boundary = conversation
+        .events()
+        .last()
+        .map(|event| event.id())
+        .expect("the conversation has events");
+    TurnInput::new(conversation, ConversationEventId::new(), boundary)
+        .expect("the input boundary should resolve")
+        .events()
+        .collect()
 }
 
 use super::{
@@ -96,7 +106,7 @@ fn chat_messages_projects_canonical_events_and_ignores_auxiliary_records() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        chat_messages(&interpreted(&conversation), None),
+        chat_messages(&input_events(&conversation), None),
         json!([
             { "role": "user", "content": "Hello" },
             { "role": "assistant", "content": "Hello." }
@@ -121,7 +131,7 @@ fn chat_messages_prepends_a_system_message_with_the_effective_instructions() {
     ])
     .expect("the instruction set should be valid");
 
-    let messages = chat_messages(&interpreted(&conversation), Some(&instruction_set));
+    let messages = chat_messages(&input_events(&conversation), Some(&instruction_set));
 
     assert_eq!(
         messages[0],
@@ -133,7 +143,7 @@ fn chat_messages_prepends_a_system_message_with_the_effective_instructions() {
     );
     assert_eq!(messages[1]["role"], "user");
 
-    let without_instructions = chat_messages(&interpreted(&conversation), None);
+    let without_instructions = chat_messages(&input_events(&conversation), None);
     assert_eq!(
         without_instructions[0]["role"], "user",
         "no system message must appear when the instruction set is empty or absent"
@@ -225,7 +235,7 @@ fn chat_messages_reconstructs_tool_requests_and_responses() {
     .expect("the conversation should be valid");
 
     assert_eq!(
-        chat_messages(&interpreted(&conversation), None),
+        chat_messages(&input_events(&conversation), None),
         json!([
             { "role": "user", "content": "Run pwd" },
             {
@@ -314,7 +324,7 @@ fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
     ])
     .expect("the conversation should be valid");
 
-    let messages = chat_messages(&interpreted(&conversation), None);
+    let messages = chat_messages(&input_events(&conversation), None);
     let tool_calls = messages
         .as_array()
         .expect("the messages should be an array")
@@ -367,7 +377,7 @@ fn chat_messages_falls_back_to_the_event_id_when_no_provider_call_id() {
     ])
     .expect("the conversation should be valid");
 
-    let messages = chat_messages(&interpreted(&conversation), None);
+    let messages = chat_messages(&input_events(&conversation), None);
     let messages = messages
         .as_array()
         .expect("the messages should be an array");
@@ -1301,23 +1311,27 @@ async fn a_context_limit_http_response_becomes_a_failed_terminal() {
 
 #[test]
 fn chat_messages_translates_observation_items() {
-    let interpreted = vec![
-        InterpretedEvent::Observation(
-            Observation::try_new(
-                ObservationSource::try_new("cli.working_directory".to_owned())
-                    .expect("the observation source should be valid"),
-                "/projects".to_owned(),
-            )
-            .expect("the observation should be valid"),
-        ),
-        InterpretedEvent::ObservationRemoved(
-            ObservationSource::try_new("time.current".to_owned())
-                .expect("the observation source should be valid"),
-        ),
+    let observation = Observation::try_new(
+        ObservationSource::try_new("cli.working_directory".to_owned())
+            .expect("the observation source should be valid"),
+        "/projects".to_owned(),
+    )
+    .expect("the observation should be valid");
+    let removed = ObservationSource::try_new("time.current".to_owned())
+        .expect("the observation source should be valid");
+    let events = vec![
+        ModelInputEvent::Observation {
+            id: ConversationEventId::new(),
+            observation: &observation,
+        },
+        ModelInputEvent::ObservationRemoved {
+            id: ConversationEventId::new(),
+            source: &removed,
+        },
     ];
 
     assert_eq!(
-        chat_messages(&interpreted, None),
+        chat_messages(&events, None),
         json!([
             { "role": "user", "content": "[Observation] [cli.working_directory]: /projects" },
             { "role": "user", "content": "[Observation removed] time.current" }

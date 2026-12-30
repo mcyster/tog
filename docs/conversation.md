@@ -306,20 +306,20 @@ and `content`. An `Observation` event establishes an observation; an
 `ObservationRemoved` event carries the source and removes the observation.
 
 Observations are descriptive, not prescriptive. For model input,
-`ConversationView::history()` interprets the recorded events chronologically and
-preserves their received order. Observation events are passed through exactly
-where they occurred, so the interpreted sequence is a non-reorganizing
-translation of the recorded event history. This preserves stable provider
-caching, which depends on sending events in the order received.
-`ConversationView::observations()` exposes the effective observation set for
-consumers that need the current state; model drivers do not use it.
+`TurnInput::events()` exposes the conversation events available to a model
+driver as `ModelInputEvent` values, preserving the received order of the
+recorded events. Observation events are passed through exactly where they
+occurred, so the model input is a non-reorganizing translation of the recorded
+event history. This preserves stable provider caching, which depends on sending
+events in the order received. `ConversationView::observation(source)` returns
+the latest effective observation for a source, or `None` if it was removed or
+never recorded.
 
-Model drivers translate the interpreted sequence into provider input, rendering
-each observation as labeled descriptive content distinct from both the
-instruction channel and user-authored messages. Observations never acquire
-instructional authority. How observations are produced, such as reading the
-working directory or the current time, is separate work and is not part of this
-model.
+Model drivers translate these events into provider input, rendering each
+observation as labeled descriptive content distinct from both the instruction
+channel and user-authored messages. Observations never acquire instructional
+authority. How observations are produced, such as reading the working directory
+or the current time, is separate work and is not part of this model.
 
 ### Tools
 

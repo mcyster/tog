@@ -8,7 +8,6 @@ use crate::conversation::events::{
     ConversationEvent, ConversationEventId, ConversationEventPayload, InstructionSet, Observation,
     ObservationSource,
 };
-use crate::conversation::interpreted::{InterpretedEvent, interpreted_history};
 use tog_tool::ToolsetDefinition;
 
 pub struct ConversationView<'a> {
@@ -36,7 +35,7 @@ impl<'a> ConversationView<'a> {
         })
     }
 
-    pub fn events(&self) -> &[ConversationEvent] {
+    pub fn events(&self) -> &'a [ConversationEvent] {
         self.events
     }
 
@@ -46,10 +45,6 @@ impl<'a> ConversationView<'a> {
 
     pub fn instructions(&self) -> Option<&InstructionSet> {
         latest_instructions(self.events)
-    }
-
-    pub fn observations(&self) -> Vec<Observation> {
-        effective_observations(self.events)
     }
 
     pub fn observation(&self, source: &ObservationSource) -> Option<&Observation> {
@@ -69,10 +64,6 @@ impl<'a> ConversationView<'a> {
             }
         }
         None
-    }
-
-    pub fn history(&self) -> Vec<InterpretedEvent> {
-        interpreted_history(self.events)
     }
 
     #[allow(dead_code)]
@@ -99,29 +90,6 @@ fn latest_instructions(events: &[ConversationEvent]) -> Option<&InstructionSet> 
         ConversationEventPayload::Instructions(instruction_set) => Some(instruction_set),
         _ => None,
     })
-}
-
-fn effective_observations(events: &[ConversationEvent]) -> Vec<Observation> {
-    let mut effective: Vec<Observation> = Vec::new();
-    for event in events {
-        match event.payload() {
-            ConversationEventPayload::Observation(observation) => {
-                if let Some(existing) = effective
-                    .iter_mut()
-                    .find(|existing| existing.source() == observation.source())
-                {
-                    *existing = observation.clone();
-                } else {
-                    effective.push(observation.clone());
-                }
-            }
-            ConversationEventPayload::ObservationRemoved(removal) => {
-                effective.retain(|observation| observation.source() != removal.source());
-            }
-            _ => {}
-        }
-    }
-    effective
 }
 
 #[derive(Debug, Eq, PartialEq)]

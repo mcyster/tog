@@ -18,8 +18,8 @@ use tog_conversation::{
     TurnOutcome, UserContent,
 };
 use tog_model_driver::{
-    ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
-    TurnInput,
+    ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelInputEvent,
+    ModelOutputStream, TurnInput,
 };
 use tog_store_local::FileConversationStore;
 use tog_tool::{
@@ -203,7 +203,9 @@ fn bind_outputs(
 struct ScriptedInvocation {
     available_tools: Vec<String>,
     tool_responses: Vec<ToolOutcome>,
-    events: Vec<ConversationEvent>,
+    user_event_ids: Vec<ConversationEventId>,
+    assistant_seen: bool,
+    model_specific_seen: bool,
 }
 
 struct ScriptedDriver {
@@ -256,24 +258,34 @@ impl ModelDriver for ScriptedDriver {
                     .collect()
             })
             .unwrap_or_default();
-        let events = input.events();
-        let tool_responses = events
-            .iter()
-            .filter_map(|event| match event.payload() {
-                ConversationEventPayload::ToolResponse(response) => {
-                    Some(response.outcome().clone())
+        let mut user_event_ids = Vec::new();
+        let mut assistant_seen = false;
+        let mut model_specific_seen = false;
+        let mut tool_responses = Vec::new();
+        for event in input.events() {
+            match event {
+                ModelInputEvent::User { id, .. } => user_event_ids.push(id),
+                ModelInputEvent::AssistantResponse { .. } => assistant_seen = true,
+                ModelInputEvent::ModelSpecificEvent { .. } => model_specific_seen = true,
+                ModelInputEvent::ToolResponse { response, .. } => {
+                    tool_responses.push(response.outcome().clone())
                 }
-                _ => None,
-            })
-            .collect();
-        let events = events.to_vec();
+                ModelInputEvent::ModelRequest { .. }
+                | ModelInputEvent::ModelResponse { .. }
+                | ModelInputEvent::ToolRequest { .. }
+                | ModelInputEvent::Observation { .. }
+                | ModelInputEvent::ObservationRemoved { .. } => {}
+            }
+        }
         self.invocations
             .lock()
             .expect("the invocation list should lock")
             .push(ScriptedInvocation {
                 available_tools,
                 tool_responses,
-                events,
+                user_event_ids,
+                assistant_seen,
+                model_specific_seen,
             });
         let model_request_id = input.model_request_id();
         let scripted_outputs = self
@@ -1097,10 +1109,8 @@ async fn reopening_a_conversation_continues_without_new_input() {
             .invocations
             .lock()
             .expect("the invocation list should lock")[0]
-            .events
-            .iter()
-            .filter(|event| { matches!(event.payload(), ConversationEventPayload::User(_)) })
-            .count(),
+            .user_event_ids
+            .len(),
         1,
         "the reopened session replays the committed user event"
     );
@@ -1110,25 +1120,22 @@ async fn reopening_a_conversation_continues_without_new_input() {
         .lock()
         .expect("the invocation list should lock");
     let first_user = first_invocation[0]
-        .events
-        .iter()
-        .find(|event| matches!(event.payload(), ConversationEventPayload::User(_)))
+        .user_event_ids
+        .first()
         .expect("the first session invoked with the user event");
     let second_invocation = second_driver
         .invocations
         .lock()
         .expect("the invocation list should lock");
     let replayed_user = second_invocation[0]
-        .events
-        .iter()
-        .find(|event| matches!(event.payload(), ConversationEventPayload::User(_)))
+        .user_event_ids
+        .first()
         .expect("the reopened session replayed the user event");
     assert_eq!(
-        replayed_user.id(),
-        first_user.id(),
+        *replayed_user, *first_user,
         "the replayed event keeps its original identity"
     );
-    assert!(recorded.iter().any(|event| event.id() == first_user.id()));
+    assert!(recorded.iter().any(|event| event.id() == *first_user));
 }
 
 #[tokio::test]
@@ -1266,17 +1273,11 @@ async fn unpersisted_events_reach_live_subscribers_without_entering_history() {
         "the continuing response invokes the model again"
     );
     assert!(
-        invocations[1].events.iter().all(|event| !matches!(
-            event.payload(),
-            ConversationEventPayload::ModelSpecificEvent(_)
-        )),
+        !invocations[1].model_specific_seen,
         "unpersisted events must not reach subsequent model input"
     );
     assert!(
-        invocations[1].events.iter().any(|event| matches!(
-            event.payload(),
-            ConversationEventPayload::AssistantResponse(_)
-        )),
+        invocations[1].assistant_seen,
         "durable assistant output reaches subsequent model input"
     );
 }
@@ -1404,7 +1405,7 @@ impl ModelDriver for ShellFollowingDriver {
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
         let round = self.rounds.fetch_add(1, Ordering::SeqCst);
-        let events = input.events().to_vec();
+        let events: Vec<ModelInputEvent> = input.events().collect();
         let outputs = match round {
             0 => vec![
                 tool_request(
@@ -1419,8 +1420,8 @@ impl ModelDriver for ShellFollowingDriver {
             1 => {
                 let execution_id = events
                     .iter()
-                    .filter_map(|event| match event.payload() {
-                        ConversationEventPayload::ToolResponse(response) => {
+                    .filter_map(|event| match event {
+                        ModelInputEvent::ToolResponse { response, .. } => {
                             match response.outcome() {
                                 ToolOutcome::Succeeded { value } => {
                                     value["execution_id"].as_str().map(str::to_owned)

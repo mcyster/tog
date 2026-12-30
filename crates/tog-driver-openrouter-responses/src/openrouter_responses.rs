@@ -12,7 +12,9 @@ use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
 use tog_conversation::{InstructionSet, ModelId, ModelOutcome, ModelSource, ProviderId};
-use tog_model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
+use tog_model_driver::{
+    ModelDriver, ModelDriverError, ModelInputEvent, ModelOutputStream, TurnInput,
+};
 use tog_tool::{FailureCategory, OperationFailure};
 
 const PROVIDER_PAYLOAD_VERSION: u32 = 1;
@@ -105,10 +107,10 @@ impl ModelDriver for OpenRouterResponsesModelDriver {
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
-        let model_request_sources = input::model_request_sources(input.events());
+        let events: Vec<ModelInputEvent> = input.events().collect();
         request_body.insert(
             "input".to_owned(),
-            input::responses_input(&input.history(), &model_request_sources, &self.source),
+            input::responses_input(&events, &self.source),
         );
         if let Some(rendered_instructions) = render_instructions(input.instructions()) {
             request_body.insert(

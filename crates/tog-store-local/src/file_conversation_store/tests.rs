@@ -751,15 +751,15 @@ fn event_store_round_trips_observation_history_and_effective_observations() {
         "the full observation history must survive persistence"
     );
     let view = tog_conversation::ConversationView::latest(conversation.as_ref());
-    let observations = view.observations();
-    let effective = observations
-        .iter()
-        .map(|value| (value.source().as_str(), value.content()))
-        .collect::<Vec<_>>();
+    let source = tog_conversation::ObservationSource::try_new("cli.working_directory".to_owned())
+        .expect("the observation source should be valid");
+    let effective = view
+        .observation(&source)
+        .map(|value| (value.source().as_str(), value.content()));
     assert_eq!(
         effective,
-        vec![("cli.working_directory", "/home/mark/projects/health-log")],
-        "the reconstructed effective observations must reflect the lifecycle"
+        Some(("cli.working_directory", "/home/mark/projects/health-log")),
+        "the reconstructed effective observation must reflect the lifecycle"
     );
 }
 

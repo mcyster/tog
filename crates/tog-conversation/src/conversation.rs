@@ -1,7 +1,6 @@
 mod events;
 mod history;
 mod id;
-mod interpreted;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -21,7 +20,6 @@ pub use events::{
 };
 pub use history::{ConversationHistory, InvalidConversation};
 pub use id::{ConversationId, InvalidConversationId};
-pub use interpreted::InterpretedEvent;
 pub use view::{ConversationView, ConversationViewError};
 
 pub trait Conversation {

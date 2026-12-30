@@ -1,8 +1,9 @@
 use tog_conversation::{
-    Conversation, ConversationEvent, ConversationEventId, ConversationView, ConversationViewError,
-    InstructionSet, InterpretedEvent,
+    Conversation, ConversationEventId, ConversationView, ConversationViewError, InstructionSet,
 };
 use tog_tool::ToolsetDefinition;
+
+use super::ModelInputEvent;
 
 pub struct TurnInput<'a> {
     conversation: ConversationView<'a>,
@@ -21,8 +22,11 @@ impl<'a> TurnInput<'a> {
         })
     }
 
-    pub fn events(&self) -> &[ConversationEvent] {
-        self.conversation.events()
+    pub fn events(&self) -> impl Iterator<Item = ModelInputEvent<'a>> + 'a {
+        self.conversation
+            .events()
+            .iter()
+            .filter_map(ModelInputEvent::from_event)
     }
 
     pub fn tools(&self) -> Option<&ToolsetDefinition> {
@@ -31,10 +35,6 @@ impl<'a> TurnInput<'a> {
 
     pub fn instructions(&self) -> Option<&InstructionSet> {
         self.conversation.instructions()
-    }
-
-    pub fn history(&self) -> Vec<InterpretedEvent> {
-        self.conversation.history()
     }
 
     pub fn model_request_id(&self) -> ConversationEventId {
