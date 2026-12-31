@@ -44,9 +44,28 @@ management decides when execution runs again and records turn lifecycle events;
 it does not interpret tool calls to make scheduling decisions. The driver emits
 tool requests, while execution assigns durable deadlines and runs tools.
 
-A turn retains its ID across retries and suspension. Model attempts have distinct
-request IDs and usage. Model-call retry, tool re-execution, and turn resumption
-are separate operations; retrying a turn must not blindly rerun its tools.
+## Two levels of retry
+
+A turn can take several execution attempts. Each execution attempt can
+issue several model requests.
+
+- **Model request retry.** The running executor retries one failed invocation.
+  It records a new `ModelRequest` with its own ID and usage accounting.
+  `retry_of` points to the failed request. The turn ID and execution attempt
+  stay the same. The retry can reuse the original `input_through` boundary.
+- **Turn retry.** When the surface permits recovery, turn management starts
+  another execution attempt for the same open turn. The turn ID stays the
+  same. The executor reads the committed history to decide what remains.
+  It can recover even if no model request failed.
+
+For example, suppose a tool result is already recorded. If the next model
+call hits a rate limit, the executor can retry that request. If the executor
+crashes before making the call, a replacement can retry the turn and make
+the call for the first time. Both paths reuse the tool result.
+
+A new model request after a tool result is an ordinary continuation unless
+it retries a previous request. Neither retry level authorizes repeating a
+tool side effect. How to record execution attempts remains open.
 
 ## Who decides whether to continue?
 
