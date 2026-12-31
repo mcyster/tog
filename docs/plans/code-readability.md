@@ -106,8 +106,8 @@ ConversationEventPayload::ModelSpecificEvent(_)
 ```
 
 This is rustfmt's mandated output when the pattern plus guard exceeds the line
-width. Rustfmt cannot move the guard into the body; the readable alternative is
-a source-level restructure (see [before and after](#before-and-after)).
+width. The project accepts this layout; the inside-the-body form is an
+author's option (see [before and after](#before-and-after)).
 
 `match_same_arms` finds four genuine cases. `tog-context/src/instruction_path.rs:105`
 is a clear win: `WorkingDirectoryUnavailable(source) => Some(source)` and the
@@ -197,11 +197,12 @@ guard-arm layout, and none is in scope: `max_width = 120` would keep the
 example on one line but changes 714 files; `match_arm_blocks`, `brace_style`,
 and `control_brace_style` are unstable and nightly-only.
 
-The outdented-brace layout is not acceptable even though rustfmt emits it.
-Rustfmt cannot be configured to stop producing it for guarded arms whose
-pattern and guard exceed the width. The fix is the source-level restructure:
-move the condition into the arm body. rustfmt preserves that form, and it is
-the readable layout (see [before and after](#before-and-after)). Track
+The outdented-brace layout is accepted for this project. It is the
+Style-Guide shape that rustfmt and every tested formatter emit for a guarded
+arm whose pattern and guard exceed the width, and no configuration changes
+it. Authors may still move a condition into the arm body when that reads
+better (see [before and after](#before-and-after)), but the formatted form is
+acceptable and no convention requires the restructure. Track
 rust-lang/rust#152763, the planned rustfmt change that will eventually keep
 `=>` and `{` together.
 
@@ -232,12 +233,12 @@ code:
   review story), so it is evidence that the layout is a Style-Guide choice,
   not a syntax requirement.
 
-Conclusion: no alternative formatter fixes the outdented guard-arm layout.
-The readability gain the user wants comes from the source-level restructure
-(condition inside the arm body), which every formatter preserves, and from
-tracking rust-lang/rust#152763, the rustfmt change that will eventually keep
-`=> {` together. Keeping stable rustfmt is the lowest-cost base; apfmt and
-dprint add a second formatter for no gain on the actual reported problem.
+Conclusion: no alternative formatter changes the outdented guard-arm layout,
+and the project accepts that layout. Keeping stable rustfmt is the lowest-cost
+base; apfmt and dprint add a second formatter for no gain. Moving a condition
+into the arm body remains an author's choice where it reads better, and
+tracking rust-lang/rust#152763 is the only path that will eventually change
+the default shape.
 
 ### Clippy
 
@@ -305,9 +306,17 @@ These stay with the [agent-assisted review](#agent-assisted-review) rubric.
 Clippy's `cognitive_complexity` is an explicit dead end for the metric gap:
 its docs say to prefer `excessive_nesting` and `too_many_lines`.
 
+No clippy lint discourages the outdented guard-arm layout. Layout is rustfmt's
+concern, and rustfmt emits the outdent; the two guard-related clippy lints
+(`redundant_guards`, and the newer `matches_with_unrelated_if` that is not in
+clippy 1.97) target guard semantics, not brace placement. Recording this
+closes the question: the only levers are the accepted layout and the author's
+optional restructure.
+
 ## Before and after
 
-Guard-arm restructure (the PR #68 example). Before:
+Guard-arm restructure, shown as the author's option. Before (what rustfmt
+emits):
 
 ```rust
 ConversationEventPayload::Observation(observation)
@@ -317,7 +326,7 @@ ConversationEventPayload::Observation(observation)
 }
 ```
 
-After:
+After (an accepted alternative):
 
 ```rust
 ConversationEventPayload::Observation(observation) => {
@@ -330,12 +339,15 @@ ConversationEventPayload::Observation(observation) => {
 The after-form is a behavior-preserving restructure, because the arm body is an
 early return and any non-matching guard simply moves on to the next arm. The
 `observations` branch applied this restructure in `ConversationView::observation`
-(commit `c959307`).
+(commit `c959307`). Both forms are acceptable; the outdented-brace form is the
+project's accepted default, and the inside-the-body form is an author's option
+where it reads better.
 
 The current in-repo sites (e.g. `tog-cli/src/command_line.rs:290`,
 `tog-driver-openrouter-responses/src/openrouter_responses.rs:275`, and the
-mirrored Transport-error sites in the other drivers) restructure with care,
-each in its own way:
+mirrored Transport-error sites in the other drivers) may keep the guard; no
+restructure is required. Where an author does restructure, each site converts
+in its own way:
 
 - In `command_line.rs`, the guarded arm is the match's tail expression returning
   `io::Result<()>`. Moving the condition inside the body must preserve both the
@@ -346,14 +358,10 @@ each in its own way:
   reads well and needs no duplicated pattern.
 - In `usage.rs`, the guard distinguishes a consistent total from an
   inconsistent one. The condition inside the body duplicates the `None`
-  outcome, so this site is the judgment case: restructure if the result reads
-  better, and discuss the tradeoff in review if not.
+  outcome, so keeping the guard is the simpler choice.
 
-So the convention is a goal, not a mechanical rule: move the condition inside
-when the result reads more naturally, and keep the guard otherwise. Every
-formatter tested (rustfmt in all editions and unstable options, apfmt) emits
-the outdented brace for a kept guard, so a kept guard means accepting that
-layout.
+The guard remains the accepted form; restructure only when the result reads
+more naturally.
 
 `match_same_arms` consolidation. Before (`tog-context/src/instruction_path.rs`):
 
@@ -447,8 +455,8 @@ the deterministic gate. It runs after tests and lints pass and covers:
 - Whether names communicate intent.
 - Whether implementation details obscure the conceptual model.
 - Whether a simpler expression of the same behavior exists.
-- Whether guards belong inside match-arm bodies rather than outside where the
-  pattern plus guard exceeds the width.
+- Whether a guard inside the arm body would read clearly enough to prefer
+  over the accepted guard-arm layout.
 
 This review belongs in the PR description or as an explicit agent step, not in
 the build command. It uses the same judgment the mechanical checks cannot
@@ -464,25 +472,15 @@ Phase 2, one change: fix or allow the four `match_same_arms`, three
 `if_not_else`, and two `similar_names` locations (production and test), then
 deny those lints. This is a small, reviewable diff.
 
-Phase 3, one change: restructure the five current outdented-brace sites so
-each guarded arm reads with the condition inside the body. They are the
-`ModelSpecificEvent` arm in `tog-cli/src/command_line.rs:290`, the Transport
-arms in `tog-driver-openrouter-responses/src/openrouter_responses.rs:275`,
-`tog-driver-gemini-interactions/src/gemini_interactions.rs:275`, and
-`tog-driver-openrouter-completions/src/openrouter_completions.rs:470`, and the
-usage-consistency arm in `tog-driver-gemini-interactions/src/gemini_interactions/usage.rs:35`.
-This is the same restructure as the PR #68 example and directly addresses the
-layout that rustfmt would otherwise emit.
-
-Phase 4, advisory: add Lizard to the flake dev shell and document the report
+Phase 3, advisory: add Lizard to the flake dev shell and document the report
 command in the development standards. No gate change.
 
-Phase 5, one change: split the five largest production functions
+Phase 4, one change: split the five largest production functions
 (`too_many_lines` at threshold 100) by responsibility, then enable
 `too_many_lines` at 100. Keep the splits that create concepts; allow locally
 where the function is legitimately linear.
 
-Phase 6, later: reduce `excessive_nesting` from threshold 5 to 4 by extracting
+Phase 5, later: reduce `excessive_nesting` from threshold 5 to 4 by extracting
 named helpers out of the provider stream loops, then enable it. Each enabling
 PR must also write or verify tests for extracted behavior.
 
@@ -494,8 +492,8 @@ phases.
 
 Add to the development standards:
 
-- A guard-arm convention: move conditions into match-arm bodies when the
-  pattern plus guard would exceed the width.
+- A note that the outdented guard-arm layout is accepted, with the restructure
+  into the arm body left to the author's judgment where it reads better.
 - A readability review step for agent-authored changes, covering the rubric
   above, run separately from the build gate.
 - The advisory Lizard command and how to read its report.
@@ -509,4 +507,4 @@ review step. Keep `cargo fmt --check` unchanged.
 The workspace `Cargo.toml` gains the chosen `[workspace.lints.clippy]` deny
 entries and `clippy.toml` gains the thresholds, as each phase lands. No
 production code changes are part of this proposal beyond the intentional
-refactors in Phases 2, 3, 5, and 6.
+refactors in Phases 2, 4, and 5.
