@@ -1,9 +1,8 @@
 # Conversation and model-driver boundary
 
-The conversation records meaning shared by the application and model providers.
-A driver consumes a fixed view of that history and returns a restricted set of
-outputs. Execution owns the work around that invocation. This keeps provider
-translation separate from decisions about when work runs and when it is complete.
+The conversation vocabulary is intentionally part of the model driver API.
+Drivers translate between conversation semantics and provider protocols.
+The engine owns persistence and execution.
 
 ## Ownership
 
