@@ -2,17 +2,16 @@
 
 Proposal: introduce `Observation` as a first-class conversation concept with
 `Observation` and `ObservationRemoved` events, expose the effective observations
-through `ConversationView`, and have each model driver translate the interpreted
-chronological sequence into model-visible input that describes the current
+through `ConversationView`, and have each model driver translate the recorded
+chronological events into model-visible input that describes the current
 circumstances.
 
-Status: this PR implements the conversation types, the effective-observations
-projection, the interpreted-history boundary (`ConversationView::history()`)
-that consolidates observation changes, driver translation of the interpreted
-sequence into each provider's input, and the architecture documentation.
-Production of specific observations, such as the working directory or current
-time, observation-management tools, and any change to `Context` remain out of
-scope.
+Status: this PR implements the conversation types, source-specific
+effective-observation access (`ConversationView::observation(source)`), driver
+translation of observation events into each provider's input, and the
+architecture documentation. Production of specific observations, such as the
+working directory or current time, observation-management tools, and any change
+to `Context` remain out of scope.
 
 ## Outcome
 
@@ -23,12 +22,9 @@ Establishing an observation appends an `Observation` event; removing it appends
 an `ObservationRemoved` event carrying the source. All events remain in history.
 
 `ConversationView` owns the standard interpretation of history and distinguishes
-recorded history (`events`), effective state (`instructions`, `observations`,
-`tools`), and interpreted history (`history`). The interpreted history is the
-chronological model-facing sequence, built by appending only, with observation
-changes consolidated at `TurnStart` boundaries. `ConversationView::observations()`
-exposes the effective observation set for consumers that need it, bounded at the
-last `TurnStart`.
+recorded history (`events`) from effective state (`instructions`,
+`observation(source)`, `tools`). It never reorganizes history: observation events
+pass through in the order they were recorded.
 
 ## Why it matters
 
@@ -42,10 +38,9 @@ and replayable within the self-contained conversation.
 
 ## Scope
 
-In scope: the `Observation` and `ObservationRemoved` conversation types; the
-ordered effective-observations projection; the interpreted-history boundary
-(`ConversationView::history()`) that consolidates observation changes; driver
-translation of the interpreted sequence into each provider's input; tests; and
+In scope: the `Observation` and `ObservationRemoved` conversation types;
+source-specific effective-observation access (`ConversationView::observation(source)`);
+driver translation of observation events into each provider's input; tests; and
 the conversation event vocabulary in the architecture documentation.
 
 Out of scope (future work): producing working-directory, time, and elapsed-time
@@ -59,9 +54,10 @@ tool results; and generic environment or context management frameworks.
 events carry an `ObservationSource`. Following the instruction model, the
 identity is the source itself, not a separate identifier.
 
-`ModelRequestInput::events()` exposes the conversation events available to a
-model driver as `ModelInputEvent` values, carrying the model-facing content (user,
-assistant, model request and response, tool request and response,
+`ModelRequestInput` derives its input boundary from the recorded `ModelRequest`
+and exposes the conversation events available to a model driver as borrowed
+`ModelInputEvent` values in recorded order. The events carry the model-facing
+content (user, assistant, model request and response, tool request and response,
 model-specific events) plus observation events, in the received order of the
 recorded events. The model input is a non-reorganizing translation of the
 recorded event history, which preserves stable provider caching that depends on
@@ -74,7 +70,7 @@ separately.
 for a source, or `None` if it was removed or never recorded, supporting
 observation reconciliation without constructing the complete effective set.
 
-Model drivers consume the interpreted history and translate each item to
+Model drivers consume the model input events and translate each item to
 provider input, rendering `Observation` items as `[Observation] [source]:
 content` and `ObservationRemoved` items as `[Observation removed] source`, as
 content messages (`user`/`user_input` role), not the instruction channel.

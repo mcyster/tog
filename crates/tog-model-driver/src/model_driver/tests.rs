@@ -4,9 +4,9 @@ use super::{
     EmptyModelDriverOutputBatch, ModelDriverOutputBatch, ModelRequestInput, ModelRequestInputError,
 };
 use tog_conversation::{
-    ConversationEvent, ConversationEventId, ConversationEventPayload, ConversationHistory,
-    ConversationId, Instruction, InstructionSet, ModelId, ModelRequest, ModelSource, ProviderId,
-    TurnStart, User, UserContent,
+    Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
+    ConversationHistory, ConversationId, ConversationViewError, Instruction, InstructionSet,
+    ModelId, ModelRequest, ModelSource, ProviderId, TurnStart, User, UserContent,
 };
 
 #[test]
@@ -127,4 +127,49 @@ fn model_request_input_rejects_a_non_request_event() {
         Err(ModelRequestInputError::NotAModelRequest { model_request_id })
             if model_request_id == user_id
     ));
+}
+
+struct UncommittedBoundaryConversation(ConversationId, Vec<ConversationEvent>);
+
+impl Conversation for UncommittedBoundaryConversation {
+    fn id(&self) -> ConversationId {
+        self.0
+    }
+
+    fn events(&self) -> &[ConversationEvent] {
+        &self.1
+    }
+}
+
+#[test]
+fn model_request_input_propagates_an_uncommitted_input_boundary() {
+    let conversation_id = ConversationId::new();
+    let first = ConversationEvent::new(
+        conversation_id,
+        ConversationEventPayload::Instructions(instruction_set(&[("cli", "First.")])),
+    );
+    let turn_start = ConversationEvent::new(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(None, first.id())),
+    );
+    let boundary = ConversationEventId::new();
+    let request = ConversationEvent::new(
+        conversation_id,
+        ConversationEventPayload::ModelRequest(
+            ModelRequest::new(turn_start.id(), source(), boundary, Vec::new(), None, None)
+                .expect("the model request should be valid"),
+        ),
+    );
+    let request_id = request.id();
+    let conversation =
+        UncommittedBoundaryConversation(conversation_id, vec![first, turn_start, request]);
+
+    let error = ModelRequestInput::new(&conversation, request_id)
+        .err()
+        .expect("an uncommitted input boundary should be rejected");
+    assert_eq!(
+        error,
+        ModelRequestInputError::UnboundedInput(ConversationViewError(boundary)),
+        "the underlying conversation view error must be preserved"
+    );
 }

@@ -2,7 +2,8 @@ use std::error::Error;
 use std::fmt::{Display, Formatter};
 
 use tog_conversation::{
-    Conversation, ConversationEventId, ConversationEventPayload, ConversationView, InstructionSet,
+    Conversation, ConversationEventId, ConversationEventPayload, ConversationView,
+    ConversationViewError, InstructionSet,
 };
 use tog_tool::ToolsetDefinition;
 
@@ -28,9 +29,10 @@ impl<'a> ModelRequestInput<'a> {
             ConversationEventPayload::ModelRequest(request) => request.input_through(),
             _ => return Err(ModelRequestInputError::NotAModelRequest { model_request_id }),
         };
+        let view = ConversationView::through(conversation, input_through)
+            .map_err(ModelRequestInputError::UnboundedInput)?;
         Ok(Self {
-            conversation: ConversationView::through(conversation, input_through)
-                .expect("the recorded model request input boundary is a committed event"),
+            conversation: view,
             model_request_id,
         })
     }
@@ -63,6 +65,7 @@ pub enum ModelRequestInputError {
     NotAModelRequest {
         model_request_id: ConversationEventId,
     },
+    UnboundedInput(ConversationViewError),
 }
 
 impl Display for ModelRequestInputError {
@@ -76,6 +79,9 @@ impl Display for ModelRequestInputError {
                 formatter,
                 "conversation event {model_request_id} is not a model request"
             ),
+            Self::UnboundedInput(error) => {
+                write!(formatter, "cannot build the model request input: {error}")
+            }
         }
     }
 }
