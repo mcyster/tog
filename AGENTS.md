@@ -86,8 +86,8 @@ Follow the ordered priorities and tradeoff guidance in
 - Keep proposal, acceptance, and implementation state clear in ordinary prose.
   An agent's proposal is not an accepted project choice; a merged PR alone does
   not make every embedded choice an enduring decision.
-- Keep undeveloped possibilities in `docs/ideas.md`; use `docs/plans/` for shaped
-  directions and make their acceptance and implementation state clear.
+- Capture exploratory ideas in dated notes under `docs/notes/`. Use `docs/plans/`
+  for intended changes and state what has been accepted and implemented.
 
 ## Tests
 

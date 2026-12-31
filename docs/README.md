@@ -11,7 +11,7 @@ Read linked detail when the decision or implementation depends on it.
 | `architecture/` | Established architecture of a particular area and known implementation gaps |
 | `plans/` | Intended changes, their reasons, constraints, and important open choices |
 | `designs/` | Detailed approaches, examples, and validation scenarios linked from plans |
-| `notes/` | Dated investigation and developing thought; historical, not authoritative |
+| `notes/` | Dated ideas, investigations, and open questions for future reference |
 | `memory/` | Dated context agents write for themselves and future agents; not authoritative |
 
 Plans and designs state whether their direction is proposed, accepted, or already
