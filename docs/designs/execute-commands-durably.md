@@ -3,10 +3,9 @@
 For the goal, boundaries, and remaining choices, start with the
 [plan](../plans/execute-commands-durably.md). This document provides the detailed design.
 
-Build toward a single-user daemon with CLI clients, one append-only file per
-conversation, and independent asynchronous execution. Requests and observed
-outcomes share that log. The command queue and model-visible history are derived
-views; neither needs a second authoritative file or an external broker.
+The standalone CLI and a managed executor share the same conversation log.
+The managed executor can derive a work queue from committed events. The CLI
+can use the same history to identify interrupted work without a daemon.
 
 This design extends the common `ModelRequest` / `ModelResponse` lifecycle.
 A turn can span model attempts, tool execution, retries, and an explicit terminal
@@ -259,6 +258,27 @@ for. A timeout after emitting a tool request is a required design/validation cas
 settle its model-input projection and recovery policy before enabling automatic
 retries for that case; do not discard evidence of side effects.
 
+## Retrying a model request or resuming a turn
+
+In the example, request 16 advances the boundary to event 15. If the policy
+calls for the same input as request 13, request 16 can instead reuse boundary
+12 and the same dependencies. Events 13 through 15 remain available for
+inspection outside that input. In either case, `retry_of` links the new
+request to 13. The link identifies the attempt being retried. The boundary
+identifies the inclusive history available to the new invocation.
+
+Now suppose the executor disappears just after recording tool response 12,
+before it creates request 13. There is no failed model request to retry.
+A managed worker can resume turn 2 and issue request 13 as a continuation.
+A standalone CLI can instead close turn 2 as interrupted. In both cases,
+preserve the recorded tool results.
+
+Validate both policies against that same history. Also test a second CLI
+while the first still owns the turn, an explicit cancellation before a
+takeover, and a crash after tool dispatch but before the result is recorded.
+The first two must prevent takeover from starting more work. In the last
+case, treat the external effect as uncertain.
+
 ## Recovery, retries, and notifications
 
 Recovery must cover user-request handling, turns, model calls, tools, and
@@ -297,9 +317,9 @@ replaying history and subscribing. Recover deadlines and eligibility from durabl
 state, not only in-memory timers. Duplicate notifications or stale/duplicate
 responses must not duplicate execution decisions or continuation requests.
 
-Use one daemon authority to serialize each conversation's append and scheduling
-decisions; prevent competing daemon writers. This does not require a thread per
-conversation. REST tools await nonblocking I/O; subprocess tools await process
+Serialize each conversation's append and scheduling decisions under one
+authority. In managed execution the daemon can own those decisions.
+This does not require a thread per conversation. REST tools await nonblocking I/O; subprocess tools await process
 completion. Bound concurrency and isolate blocking or CPU-heavy implementations.
 Tools return results through the runtime interface rather than owning log writes.
 
