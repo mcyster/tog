@@ -205,11 +205,39 @@ the readable layout (see [before and after](#before-and-after)). Track
 rust-lang/rust#152763, the planned rustfmt change that will eventually keep
 `=>` and `{` together.
 
-Do not add a custom check for the layout. A bespoke script that greps for
-`=>` followed by a bare `{` is a fix patched over rustfmt's limitation, not a
-maintained solution: it duplicates what the formatter should express, needs
-its own maintenance, and would be removed or ignored as rustfmt changes. Fix
-the code that triggers the layout instead.
+### Alternative formatters
+
+The user asked whether another formatter would encourage more readable output.
+Three alternatives were tested against the real layout problem and real tog
+code:
+
+- **dprint with the rustfmt plugin** (`@dprint/rustfmt@0.8.0`) runs the same
+  rustfmt engine as Wasm, but always enables rustfmt's unstable options
+  (`match_arm_blocks`, `brace_style`, `control_brace_style`,
+  `force_multiline_blocks`, `use_small_heuristics`, style edition 2027).
+  None of them changes the guard-arm layout. The outdented brace is the
+  Style-Guide shape for a guard on a pattern that exceeds the width, and
+  rustfmt emits it in every configuration tested.
+- **apfmt** (0.1.1 via dprint) is a different printer with 97 documented
+  differences from rustfmt. On tog's 126 files, 42 differ. The differences
+  are mostly neutral or taste-dependent: chains hug the `let` line, calls stay
+  on one line where they fit, and closing delimiters compress (`}.boxed()`)
+  where rustfmt grows a vertical chain. Some diffs read better, some denser;
+  none addresses the guard-arm layout, because apfmt follows the Style Guide
+  there too. Adoption cost is a second formatter, its Wasm plugin, and
+  cross-tool agreement in the build gate.
+- **prettyplease** (a code-generation library) renders the guard arm
+  differently: it keeps `=> {` together and breaks the pattern instead. It is
+  not a maintainable project formatter (no configuration, no check mode, no
+  review story), so it is evidence that the layout is a Style-Guide choice,
+  not a syntax requirement.
+
+Conclusion: no alternative formatter fixes the outdented guard-arm layout.
+The readability gain the user wants comes from the source-level restructure
+(condition inside the arm body), which every formatter preserves, and from
+tracking rust-lang/rust#152763, the rustfmt change that will eventually keep
+`=> {` together. Keeping stable rustfmt is the lowest-cost base; apfmt and
+dprint add a second formatter for no gain on the actual reported problem.
 
 ### Clippy
 
@@ -317,11 +345,15 @@ each in its own way:
   variant. A `Transport(_) => { if during_stream { ... } else { ... } }` form
   reads well and needs no duplicated pattern.
 - In `usage.rs`, the guard distinguishes a consistent total from an
-  inconsistent one. Keep the guard; the alternatives (nested `if` inside the
-  arm) do not read better.
+  inconsistent one. The condition inside the body duplicates the `None`
+  outcome, so this site is the judgment case: restructure if the result reads
+  better, and discuss the tradeoff in review if not.
 
 So the convention is a goal, not a mechanical rule: move the condition inside
-when the result reads more naturally, and keep the guard otherwise.
+when the result reads more naturally, and keep the guard otherwise. Every
+formatter tested (rustfmt in all editions and unstable options, apfmt) emits
+the outdented brace for a kept guard, so a kept guard means accepting that
+layout.
 
 `match_same_arms` consolidation. Before (`tog-context/src/instruction_path.rs`):
 
