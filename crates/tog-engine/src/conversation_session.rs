@@ -11,7 +11,7 @@ use tog_conversation::{
     InstructionSet, ModelContinuation, ModelOutcome, ModelRequest, ModelResponse, ToolOutcome,
     ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
-use tog_model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, TurnInput};
+use tog_model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, ModelRequestInput};
 use tog_tool::{FailureCategory, OperationFailure, Toolset};
 
 pub type ConversationSessionResult<T> = Result<T, Box<dyn Error>>;
@@ -155,7 +155,6 @@ impl<Store: ConversationStore> ConversationSession<Store> {
                     toolset_definition.clone(),
                 ))])?;
             }
-            let conversation = self.load()?;
             let input_through = self.head()?;
             let source = self.model_driver.source().clone();
             let request_event = self.complete_event(ConversationEventPayload::ModelRequest(
@@ -171,13 +170,15 @@ impl<Store: ConversationStore> ConversationSession<Store> {
             ));
             let model_request_id = request_event.id();
             self.append(vec![request_event])?;
-            let turn_input = TurnInput::new(conversation.as_ref(), model_request_id, input_through)
-                .map_err(Box::new)?;
+            let conversation = self.load()?;
+            let model_request_input =
+                ModelRequestInput::new(conversation.as_ref(), model_request_id)
+                    .map_err(Box::new)?;
             report_progress(ConversationSessionProgress::InvocationStarted {
                 model: source.model().as_str().to_owned(),
             })?;
 
-            let mut output_stream = self.model_driver.invoke(turn_input).await?;
+            let mut output_stream = self.model_driver.invoke(model_request_input).await?;
             let mut outputs_for_request = Vec::new();
             let mut tool_requests = Vec::new();
             let mut terminal_response: Option<ModelResponse> = None;

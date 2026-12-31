@@ -8,7 +8,7 @@ output, while the driver manages its provider's context.
 Mark accepted this direction on 2026-10-03. This plan extends existing tool support;
 it does not describe completed loading support. Today the conversation defines
 `Tools`, full tool definitions, and `Immediate` / `Discoverable` availability.
-The engine builds declarations from registered tools, and bounded `TurnInput`
+The engine builds declarations from registered tools, and bounded `ModelRequestInput`
 already exposes `tools()`. There is no `ToolsLoaded` event yet. Environment
 currently supplies the data directory; its role in configuring toolsets remains
 intended direction.

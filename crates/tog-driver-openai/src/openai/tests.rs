@@ -15,18 +15,14 @@ use tog_conversation::{
     ToolResponse, TurnStart, User, UserContent,
 };
 use tog_model_driver::{
-    ModelDriver, ModelDriverOutput, ModelInputEvent, ModelOutputStream, TurnInput,
+    ModelDriver, ModelDriverOutput, ModelInputEvent, ModelOutputStream, ModelRequestInput,
 };
 use tog_tool::{FailureCategory, ToolDefinition, ToolName};
 
 fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'a>> {
-    let boundary = conversation
-        .events()
-        .last()
-        .map(|event| event.id())
-        .expect("the conversation has events");
-    TurnInput::new(conversation, ConversationEventId::new(), boundary)
-        .expect("the input boundary should resolve")
+    let request_id = last_model_request_id(conversation);
+    ModelRequestInput::new(conversation, request_id)
+        .expect("the model request input should resolve")
         .events()
         .collect()
 }
@@ -79,6 +75,20 @@ fn turn_and_request(
     (user, turn_start, model_request)
 }
 
+fn current_request(
+    conversation_id: ConversationId,
+    turn_id: ConversationEventId,
+    input_through: ConversationEventId,
+) -> ConversationEvent {
+    conversation_event(
+        conversation_id,
+        ConversationEventPayload::ModelRequest(
+            ModelRequest::new(turn_id, source(), input_through, Vec::new(), None, None)
+                .expect("the model request should be valid"),
+        ),
+    )
+}
+
 fn instruction(source: &str, content: &str) -> Instruction {
     Instruction::try_new(source.to_owned(), content.to_owned())
         .expect("the instruction should be valid")
@@ -91,30 +101,36 @@ fn instruction_set(instructions: Vec<Instruction>) -> InstructionSet {
 #[test]
 fn semantic_input_projects_canonical_events_and_ignores_auxiliary_records() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
-    let request_id = model_request.id();
-    let reasoning = ModelSpecificEvent::new(
-        request_id,
-        "reasoning".to_owned(),
-        1,
-        json!({}),
-        Some("Thinking.".to_owned()),
-    )
-    .expect("the reasoning event should be valid");
-    let assistant = AssistantResponse::new(request_id, "Hello.".to_owned())
-        .expect("the assistant response should be valid");
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = prior_request.id();
+    let reasoning_record = conversation_event(
+        conversation_id,
+        ConversationEventPayload::ModelSpecificEvent(
+            ModelSpecificEvent::new(
+                request_id,
+                "reasoning".to_owned(),
+                1,
+                json!({}),
+                Some("Thinking.".to_owned()),
+            )
+            .expect("the reasoning event should be valid"),
+        ),
+    );
+    let assistant_record = conversation_event(
+        conversation_id,
+        ConversationEventPayload::AssistantResponse(
+            AssistantResponse::new(request_id, "Hello.".to_owned())
+                .expect("the assistant response should be valid"),
+        ),
+    );
+    let request = current_request(conversation_id, turn_start.id(), assistant_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::ModelSpecificEvent(reasoning),
-        ),
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::AssistantResponse(assistant),
-        ),
+        prior_request,
+        reasoning_record,
+        assistant_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
@@ -170,8 +186,8 @@ fn provider_tools_translate_definitions_without_mutating_them() {
 #[test]
 fn semantic_input_reconstructs_tool_requests_and_responses() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run pwd");
-    let request_id = model_request.id();
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Run pwd");
+    let request_id = prior_request.id();
     let model_data = ModelData::new(Map::from_iter([(
         "call_id".to_owned(),
         Value::String("call_native".to_owned()),
@@ -196,12 +212,14 @@ fn semantic_input_reconstructs_tool_requests_and_responses() {
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
+    let request = current_request(conversation_id, turn_start.id(), response_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
+        prior_request,
         tool_request_record,
         response_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
@@ -576,19 +594,27 @@ fn source() -> ModelSource {
 
 fn test_conversation(text: &str) -> ConversationHistory {
     let conversation_id = ConversationId::new();
-    ConversationHistory::from_events(vec![user_event(conversation_id, text)])
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, text);
+    ConversationHistory::from_events(vec![user, turn_start, model_request])
         .expect("the conversation should be valid")
 }
 
-fn driver_request(conversation: &dyn Conversation) -> TurnInput<'_> {
-    let model_request_id = ConversationEventId::new();
-    let boundary = conversation
+fn last_model_request_id(conversation: &dyn Conversation) -> ConversationEventId {
+    conversation
         .events()
-        .last()
-        .map(|event| event.id())
-        .expect("the conversation has events");
-    TurnInput::new(conversation, model_request_id, boundary)
-        .expect("the input boundary should resolve")
+        .iter()
+        .rev()
+        .find_map(|event| match event.payload() {
+            ConversationEventPayload::ModelRequest(_) => Some(event.id()),
+            _ => None,
+        })
+        .expect("the conversation has a model request")
+}
+
+fn driver_request(conversation: &dyn Conversation) -> ModelRequestInput<'_> {
+    let request_id = last_model_request_id(conversation);
+    ModelRequestInput::new(conversation, request_id)
+        .expect("the model request input should resolve")
 }
 
 fn read_request(connection: &TcpStream) {
@@ -707,30 +733,48 @@ async fn invoke_supplies_the_effective_instructions_to_the_provider() {
     };
 
     let conversation_id = ConversationId::new();
-    let conversation = ConversationHistory::from_events(vec![
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::Instructions(instruction_set(vec![
-                instruction("cli", "Be concise."),
-                instruction("file:AGENTS.md", "Follow the guidelines."),
-            ])),
+    let first = conversation_event(
+        conversation_id,
+        ConversationEventPayload::Instructions(instruction_set(vec![
+            instruction("cli", "Be concise."),
+            instruction("file:AGENTS.md", "Follow the guidelines."),
+        ])),
+    );
+    let second = conversation_event(
+        conversation_id,
+        ConversationEventPayload::Instructions(instruction_set(vec![instruction(
+            "cli",
+            "Be concise.",
+        )])),
+    );
+    let revised = conversation_event(
+        conversation_id,
+        ConversationEventPayload::Instructions(instruction_set(vec![instruction(
+            "file:AGENTS.md",
+            "Revised.",
+        )])),
+    );
+    let turn_start = conversation_event(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(None, revised.id())),
+    );
+    let request = conversation_event(
+        conversation_id,
+        ConversationEventPayload::ModelRequest(
+            ModelRequest::new(
+                turn_start.id(),
+                source(),
+                revised.id(),
+                Vec::new(),
+                None,
+                None,
+            )
+            .expect("the model request should be valid"),
         ),
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::Instructions(instruction_set(vec![instruction(
-                "cli",
-                "Be concise.",
-            )])),
-        ),
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::Instructions(instruction_set(vec![instruction(
-                "file:AGENTS.md",
-                "Revised.",
-            )])),
-        ),
-    ])
-    .expect("the conversation should be valid");
+    );
+    let conversation =
+        ConversationHistory::from_events(vec![first, second, revised, turn_start, request])
+            .expect("the conversation should be valid");
 
     let mut model_events = driver
         .invoke(driver_request(&conversation))

@@ -49,18 +49,16 @@ impl<'a> ConversationView<'a> {
 
     pub fn observation(&self, source: &ObservationSource) -> Option<&Observation> {
         for event in self.events.iter().rev() {
-            match event.payload() {
-                ConversationEventPayload::Observation(observation) => {
-                    if observation.source() == source {
-                        return Some(observation);
-                    }
-                }
-                ConversationEventPayload::ObservationRemoved(removal) => {
-                    if removal.source() == source {
-                        return None;
-                    }
-                }
-                _ => {}
+            let payload = event.payload();
+            if let ConversationEventPayload::Observation(observation) = payload
+                && observation.source() == source
+            {
+                return Some(observation);
+            }
+            if let ConversationEventPayload::ObservationRemoved(removal) = payload
+                && removal.source() == source
+            {
+                return None;
             }
         }
         None

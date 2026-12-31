@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use tog_conversation::{InstructionSet, ModelId, ModelOutcome, ModelSource, ProviderId};
 use tog_model_driver::{
-    ModelDriver, ModelDriverError, ModelInputEvent, ModelOutputStream, TurnInput,
+    ModelDriver, ModelDriverError, ModelInputEvent, ModelOutputStream, ModelRequestInput,
 };
 use tog_tool::{FailureCategory, OperationFailure};
 
@@ -99,7 +99,7 @@ impl ModelDriver for GeminiInteractionsModelDriver {
 
     fn invoke<'invoke>(
         &'invoke self,
-        input: TurnInput<'invoke>,
+        input: ModelRequestInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
         let mut request_body = Map::new();

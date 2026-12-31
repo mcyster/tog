@@ -4,7 +4,8 @@ use serde_json::{Map, json};
 
 use super::super::PROVIDER_PAYLOAD_VERSION;
 use super::super::tests::{
-    conversation_event, source, thought_event, tool_definition, turn_and_request, user_event,
+    conversation_event, current_request, source, thought_event, tool_definition, turn_and_request,
+    user_event,
 };
 use super::interactions_input;
 use tog_conversation::{
@@ -12,17 +13,25 @@ use tog_conversation::{
     ConversationHistory, ConversationId, ModelData, ModelId, ModelRequest, ModelSource,
     Observation, ObservationSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart,
 };
-use tog_model_driver::{ModelInputEvent, TurnInput};
+use tog_model_driver::{ModelInputEvent, ModelRequestInput};
 use tog_tool::ToolName;
 
-fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'a>> {
-    let boundary = conversation
+fn last_model_request_id(conversation: &dyn Conversation) -> ConversationEventId {
+    conversation
         .events()
-        .last()
-        .map(|event| event.id())
-        .expect("the conversation has events");
-    TurnInput::new(conversation, ConversationEventId::new(), boundary)
-        .expect("the input boundary should resolve")
+        .iter()
+        .rev()
+        .find_map(|event| match event.payload() {
+            ConversationEventPayload::ModelRequest(_) => Some(event.id()),
+            _ => None,
+        })
+        .expect("the conversation has a model request")
+}
+
+fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'a>> {
+    let request_id = last_model_request_id(conversation);
+    ModelRequestInput::new(conversation, request_id)
+        .expect("the model request input should resolve")
         .events()
         .collect()
 }
@@ -30,18 +39,22 @@ fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'
 #[test]
 fn interactions_input_projects_canonical_events_in_order() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
-    let request_id = model_request.id();
-    let assistant = AssistantResponse::new(request_id, "Hello.".to_owned())
-        .expect("the assistant response should be valid");
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = prior_request.id();
+    let assistant_record = conversation_event(
+        conversation_id,
+        ConversationEventPayload::AssistantResponse(
+            AssistantResponse::new(request_id, "Hello.".to_owned())
+                .expect("the assistant response should be valid"),
+        ),
+    );
+    let request = current_request(conversation_id, turn_start.id(), assistant_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::AssistantResponse(assistant),
-        ),
+        prior_request,
+        assistant_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
@@ -64,8 +77,8 @@ fn interactions_input_projects_canonical_events_in_order() {
 #[test]
 fn interactions_input_replays_thought_then_outputs_and_tool_results() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run pwd");
-    let request_id = model_request.id();
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Run pwd");
+    let request_id = prior_request.id();
     let thought_record = conversation_event(
         conversation_id,
         thought_event(
@@ -104,14 +117,16 @@ fn interactions_input_replays_thought_then_outputs_and_tool_results() {
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
+    let request = current_request(conversation_id, turn_start.id(), tool_response_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
+        prior_request,
         thought_record,
         assistant_record,
         tool_request_record,
         tool_response_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
@@ -183,8 +198,8 @@ fn interactions_input_skips_incompatible_thought_and_keeps_portable_outputs() {
 #[test]
 fn interactions_input_falls_back_to_the_event_id_when_no_provider_call_id() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
-    let request_id = model_request.id();
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = prior_request.id();
     let tool_request_record = conversation_event(
         conversation_id,
         ConversationEventPayload::ToolRequest(
@@ -205,12 +220,14 @@ fn interactions_input_falls_back_to_the_event_id_when_no_provider_call_id() {
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
+    let request = current_request(conversation_id, turn_start.id(), tool_response_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
+        prior_request,
         tool_request_record,
         tool_response_record,
+        request,
     ])
     .expect("the conversation should be valid");
 

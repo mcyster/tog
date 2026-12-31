@@ -59,8 +59,8 @@ tool results; and generic environment or context management frameworks.
 events carry an `ObservationSource`. Following the instruction model, the
 identity is the source itself, not a separate identifier.
 
-`TurnInput::events()` exposes the conversation events available to a model
-driver as `ModelInputEvent` values, carrying the model-facing content (user,
+`ModelRequestInput::events()` exposes the conversation events available to a
+model driver as `ModelInputEvent` values, carrying the model-facing content (user,
 assistant, model request and response, tool request and response,
 model-specific events) plus observation events, in the received order of the
 recorded events. The model input is a non-reorganizing translation of the

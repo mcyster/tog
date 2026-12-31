@@ -56,7 +56,7 @@ unique sources. Construction and deserialization enforce both invariants, so an
 An `Instructions(InstructionSet)` event supplies the complete immutable set. A
 subsequent event replaces the entire effective set. An empty set explicitly
 clears previous instructions. `ConversationView::instructions()` returns the
-most recent set within the view's boundary, mirroring `tools()`. `TurnInput`
+most recent set within the view's boundary, mirroring `tools()`. `ModelRequestInput`
 delegates to the view.
 
 Each provider accepts system guidance as a single string:

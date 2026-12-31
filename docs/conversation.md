@@ -306,8 +306,8 @@ and `content`. An `Observation` event establishes an observation; an
 `ObservationRemoved` event carries the source and removes the observation.
 
 Observations are descriptive, not prescriptive. For model input,
-`TurnInput::events()` exposes the conversation events available to a model
-driver as `ModelInputEvent` values, preserving the received order of the
+`ModelRequestInput::events()` exposes the conversation events available to a
+model driver as `ModelInputEvent` values, preserving the received order of the
 recorded events. Observation events are passed through exactly where they
 occurred, so the model input is a non-reorganizing translation of the recorded
 event history. This preserves stable provider caching, which depends on sending

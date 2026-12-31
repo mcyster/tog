@@ -33,14 +33,21 @@ state (`instructions`, `observation(source)`, `tools`). The conversation domain
 owns how history is read; the model driver consumes the result rather than
 re-deriving it.
 
-`TurnInput` wraps a view already bounded to the request's `input_through` and
-defines which conversation events are available as input to a model driver.
-`TurnInput::events()` yields `ModelInputEvent` values in received order, and
-`instructions()`, `tools()`, and `model_request_id()` remain available
-separately. Model drivers determine how to consume those events and translate
-them into provider-specific requests, including deciding whether a
-`ModelSpecificEvent` is compatible with the current model and provider; they do
-not access raw conversation events.
+`ModelRequestInput` gives a model driver the bounded input for one model
+request. A turn is a unit of work that can involve multiple model requests, each
+an individual invocation with its own identity and fixed input boundary.
+`ModelRequestInput::new(conversation, model_request_id)` locates the recorded
+`ModelRequest` event, derives the `input_through` boundary from it (the recorded
+request is authoritative), and constructs a `ConversationView` bounded to that
+boundary. It returns a typed error if the request ID is missing or does not name
+a `ModelRequest`. `ModelRequestInput::events()` yields `ModelInputEvent` values
+in received order, and `instructions()`, `tools()`, and `model_request_id()`
+remain available separately. The driver receives the bounded input for its
+particular invocation, independent of subsequent conversation events. Model
+drivers determine how to consume those events and translate them into
+provider-specific requests, including deciding whether a `ModelSpecificEvent`
+is compatible with the current model and provider; they do not access raw
+conversation events.
 
 `ModelSpecificEvent` declares whether it is durable or unpersisted; durable is
 the default, and every other payload is durable. `ConversationEvent::persistence()`
@@ -83,10 +90,10 @@ an `ObservationRemoved` event carries the source and removes the observation.
 for a source, or `None` if it was removed or never recorded, supporting
 observation reconciliation without constructing the complete effective set.
 
-For model input, `TurnInput::events()` exposes the conversation events available
-to a model driver as `ModelInputEvent` values, preserving the received order of
-the recorded events: a non-reorganizing translation that keeps provider caching
-stable. Model drivers translate these events into provider input, rendering
+For model input, `ModelRequestInput::events()` exposes the conversation events
+available to a model driver as `ModelInputEvent` values, preserving the received
+order of the recorded events: a non-reorganizing translation that keeps provider
+caching stable. Model drivers translate these events into provider input, rendering
 observations as labeled descriptive content distinct from the instruction
 channel and from user-authored messages; observations never acquire
 instructional authority. How observations are produced is not part of this

@@ -19,7 +19,7 @@ use tog_conversation::{
 };
 use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelInputEvent,
-    ModelOutputStream, TurnInput,
+    ModelOutputStream, ModelRequestInput,
 };
 use tog_store_local::FileConversationStore;
 use tog_tool::{
@@ -246,7 +246,7 @@ impl ModelDriver for ScriptedDriver {
 
     fn invoke<'invoke>(
         &'invoke self,
-        input: TurnInput<'invoke>,
+        input: ModelRequestInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let available_tools = input
             .tools()
@@ -310,7 +310,7 @@ impl ModelDriver for SharedScriptedDriver {
 
     fn invoke<'invoke>(
         &'invoke self,
-        input: TurnInput<'invoke>,
+        input: ModelRequestInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         self.0.invoke(input)
     }
@@ -1401,7 +1401,7 @@ impl ModelDriver for ShellFollowingDriver {
 
     fn invoke<'invoke>(
         &'invoke self,
-        input: TurnInput<'invoke>,
+        input: ModelRequestInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
         let round = self.rounds.fetch_add(1, Ordering::SeqCst);

@@ -18,7 +18,7 @@ use tog_conversation::{
 };
 use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelInputEvent,
-    ModelOutputStream, TurnInput,
+    ModelOutputStream, ModelRequestInput,
 };
 use tog_tool::{FailureCategory, OperationFailure, ToolName};
 
@@ -118,7 +118,7 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
 
     fn invoke<'invoke>(
         &'invoke self,
-        input: TurnInput<'invoke>,
+        input: ModelRequestInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
         let mut request_body = Map::new();
