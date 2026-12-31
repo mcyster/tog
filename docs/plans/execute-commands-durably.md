@@ -1,9 +1,12 @@
 # Execute work durably from the conversation log
 
-Build toward a single-user daemon with CLI clients and independent asynchronous
-execution. Use each conversation's committed log to derive pending work and
-observed outcomes, so restarting a process can recover what remains to be done.
-The queue and model-visible history are views of that log, not separate authorities.
+A turn is a unit of work. It starts with `TurnStart` and ends with a matching
+`TurnEnd`. One turn can span several model requests and several executions.
+The conversation records what happened. The surface that accepted the work
+decides whether responsibility for finishing it survives the executor.
+
+Support both a standalone CLI and a single-user daemon with CLI clients.
+Both derive pending work and observed outcomes from the committed log.
 
 The common model-request and response lifecycle already exists. The current
 session runs a bounded, sequential tool loop; durable dispatch and recovery,
@@ -45,6 +48,33 @@ A turn retains its ID across retries and suspension. Model attempts have distinc
 request IDs and usage. Model-call retry, tool re-execution, and turn resumption
 are separate operations; retrying a turn must not blindly rerun its tools.
 
+## Who decides whether to continue?
+
+A missing `TurnEnd` tells us the turn is open. The executor may still be
+working. Before closing or resuming the turn, establish exclusive authority
+over it and check the latest committed state. If ownership is uncertain,
+leave the turn alone.
+
+The surface supplies the recovery policy. Turn management applies that policy
+and records the decision. Consider two ways to run the same command.
+
+- In the standalone CLI, Ctrl-C requests cancellation. Record the cancellation
+  when possible. If the process disappears before it can write an outcome,
+  the next CLI invocation can close the orphaned turn as failed before starting
+  new work. Report the interruption without guessing whether the user caused it.
+- A managed service can accept responsibility for finishing the work. A
+  replacement worker can resume the same open turn after checking for
+  cancellation and reconciling outstanding work. Losing a client connection
+  alone need not cancel work delegated to the service.
+
+Opening a conversation from another surface does not transfer responsibility
+for its open turn. A recorded cancellation rules out automatic resumption.
+Once a turn ends, a user asking to try again starts a new turn.
+
+The current outcomes are `Succeeded` and `Failed`. Leave the representation
+of cancellation and abandonment open. We also need to decide how to establish
+ownership across processes before enabling recovery.
+
 ## Tool deadlines and uncertain outcomes
 
 Record a response deadline on a tool request before dispatch. It lets later
@@ -65,7 +95,7 @@ depend on a surviving in-memory timer.
 
 ## Boundaries and open choices
 
-Use one daemon authority for each conversation's append and scheduling decisions.
+Serialize each conversation's append and scheduling decisions under one authority.
 Bound concurrency. Keep distributed workers, external brokers, snapshots, and
 general graph scheduling outside the initial scope.
 
