@@ -1,11 +1,13 @@
 mod error;
+mod model_input_event;
+mod model_request_input;
 mod output;
 #[cfg(test)]
 mod tests;
-mod turn_input;
 
+pub use model_input_event::ModelInputEvent;
+pub use model_request_input::{ModelRequestInput, ModelRequestInputError};
 pub use output::{ModelDriverOutput, ModelDriverOutputBatch};
-pub use turn_input::TurnInput;
 
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
@@ -19,7 +21,7 @@ pub trait ModelDriver {
 
     fn invoke<'invoke>(
         &'invoke self,
-        input: TurnInput<'invoke>,
+        input: ModelRequestInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>>;
 }
 

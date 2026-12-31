@@ -12,7 +12,9 @@ use reqwest::StatusCode;
 use serde_json::{Map, Value};
 
 use tog_conversation::{InstructionSet, ModelId, ModelOutcome, ModelSource, ProviderId};
-use tog_model_driver::{ModelDriver, ModelDriverError, ModelOutputStream, TurnInput};
+use tog_model_driver::{
+    ModelDriver, ModelDriverError, ModelInputEvent, ModelOutputStream, ModelRequestInput,
+};
 use tog_tool::{FailureCategory, OperationFailure};
 
 const PROVIDER_PAYLOAD_VERSION: u32 = 1;
@@ -97,18 +99,18 @@ impl ModelDriver for GeminiInteractionsModelDriver {
 
     fn invoke<'invoke>(
         &'invoke self,
-        input: TurnInput<'invoke>,
+        input: ModelRequestInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = input.events();
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
+        let events: Vec<ModelInputEvent> = input.events().collect();
         request_body.insert(
             "input".to_owned(),
-            input::interactions_input(events, &self.source),
+            input::interactions_input(&events, &self.source),
         );
         if let Some(rendered_instructions) = render_instructions(input.instructions()) {
             request_body.insert(

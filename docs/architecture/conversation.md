@@ -8,7 +8,7 @@ The engine owns persistence and execution.
 
 The current vocabulary includes user content, turn boundaries, model requests
 and responses, assistant responses, tool requests and responses, provider-specific
-events, context, instructions, tool declarations, and automation.
+events, context, instructions, observations, tool declarations, and automation.
 `ConversationEvent` owns its identity, conversation identity, timestamp, and
 payload. Event meaning does not depend on the store's ordering or transaction
 framing: position and schema version are private storage concerns inside the store.
@@ -27,10 +27,26 @@ the turn.
 `ConversationView` represents a conversation at one point in its history. It
 owns a bounded event history: the whole conversation (`latest`) or the events
 through an inclusive boundary event (`through`, validated at construction).
-Every view method (`events`, `tools`, `instructions`) interprets that same
-bounded history, so the conversation domain owns how history is read and the
-model driver consumes the result rather than re-deriving it. `TurnInput` wraps a
-view already bounded to the request's `input_through` and delegates to it.
+`ConversationView` distinguishes recorded history (`events`) from effective
+state (`instructions`, `observation(source)`, `tools`). The conversation domain
+owns how history is read; the model driver consumes the result rather than
+re-deriving it.
+
+`ModelRequestInput` gives a model driver the bounded input for one model
+request. A turn is a unit of work that can involve multiple model requests, each
+an individual invocation with its own identity and fixed input boundary.
+`ModelRequestInput::new(conversation, model_request_id)` locates the recorded
+`ModelRequest` event, derives the `input_through` boundary from it (the recorded
+request is authoritative), and constructs a `ConversationView` bounded to that
+boundary. It returns a typed error if the request ID is missing or does not name
+a `ModelRequest`. `ModelRequestInput::events()` yields `ModelInputEvent` values
+in received order, and `instructions()`, `tools()`, and `model_request_id()`
+remain available separately. The driver receives the bounded input for its
+particular invocation, independent of subsequent conversation events. Model
+drivers determine how to consume those events and translate them into
+provider-specific requests, including deciding whether a `ModelSpecificEvent`
+is compatible with the current model and provider; they do not access raw
+conversation events.
 
 `ModelSpecificEvent` declares whether it is durable or unpersisted; durable is
 the default, and every other payload is durable. `ConversationEvent::persistence()`
@@ -64,6 +80,23 @@ a supplied set with the effective conversation view when it submits a user
 request. It records a changed set and the user event in one ordered append.
 Omitting a set leaves effective instructions unchanged. An explicit empty set
 clears them.
+
+`Observations` record descriptive facts about the circumstances in which the
+agent operates. An `Observation` carries a mandatory non-empty `source` that is
+its identity, and `content`. An `Observation` event establishes an observation;
+an `ObservationRemoved` event carries the source and removes the observation.
+`ConversationView::observation(source)` returns the latest effective observation
+for a source, or `None` if it was removed or never recorded, supporting
+observation reconciliation without constructing the complete effective set.
+
+For model input, `ModelRequestInput::events()` exposes the conversation events
+available to a model driver as `ModelInputEvent` values, preserving the received
+order of the recorded events: a non-reorganizing translation that keeps provider
+caching stable. Model drivers translate these events into provider input, rendering
+observations as labeled descriptive content distinct from the instruction
+channel and from user-authored messages; observations never acquire
+instructional authority. How observations are produced is not part of this
+boundary.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification

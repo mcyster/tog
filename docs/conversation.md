@@ -71,6 +71,8 @@ ModelSpecificEvent
 Automation
 Context
 Instructions
+Observation
+ObservationRemoved
 Tools
 ```
 
@@ -295,6 +297,29 @@ the engine compares that set with the effective conversation view and records a
 replacement only when needed. It atomically places any replacement before the
 user event. A loading failure records neither a partial replacement nor the user
 request.
+
+### Observations
+
+`Observation` records a descriptive fact about the circumstances in which the
+agent operates. It carries a mandatory non-empty `source` that is its identity,
+and `content`. An `Observation` event establishes an observation; an
+`ObservationRemoved` event carries the source and removes the observation.
+
+Observations are descriptive, not prescriptive. For model input,
+`ModelRequestInput::events()` exposes the conversation events available to a
+model driver as `ModelInputEvent` values, preserving the received order of the
+recorded events. Observation events are passed through exactly where they
+occurred, so the model input is a non-reorganizing translation of the recorded
+event history. This preserves stable provider caching, which depends on sending
+events in the order received. `ConversationView::observation(source)` returns
+the latest effective observation for a source, or `None` if it was removed or
+never recorded.
+
+Model drivers translate these events into provider input, rendering each
+observation as labeled descriptive content distinct from both the instruction
+channel and user-authored messages. Observations never acquire instructional
+authority. How observations are produced, such as reading the working directory
+or the current time, is separate work and is not part of this model.
 
 ### Tools
 

@@ -5,7 +5,8 @@ use std::fmt::{Display, Formatter};
 use super::Conversation;
 use crate::conversation::Context;
 use crate::conversation::events::{
-    ConversationEvent, ConversationEventId, ConversationEventPayload, InstructionSet,
+    ConversationEvent, ConversationEventId, ConversationEventPayload, InstructionSet, Observation,
+    ObservationSource,
 };
 use tog_tool::ToolsetDefinition;
 
@@ -34,7 +35,7 @@ impl<'a> ConversationView<'a> {
         })
     }
 
-    pub fn events(&self) -> &[ConversationEvent] {
+    pub fn events(&self) -> &'a [ConversationEvent] {
         self.events
     }
 
@@ -44,6 +45,23 @@ impl<'a> ConversationView<'a> {
 
     pub fn instructions(&self) -> Option<&InstructionSet> {
         latest_instructions(self.events)
+    }
+
+    pub fn observation(&self, source: &ObservationSource) -> Option<&Observation> {
+        for event in self.events.iter().rev() {
+            let payload = event.payload();
+            if let ConversationEventPayload::Observation(observation) = payload
+                && observation.source() == source
+            {
+                return Some(observation);
+            }
+            if let ConversationEventPayload::ObservationRemoved(removal) = payload
+                && removal.source() == source
+            {
+                return None;
+            }
+        }
+        None
     }
 
     #[allow(dead_code)]

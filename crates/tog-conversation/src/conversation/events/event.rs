@@ -124,6 +124,10 @@ impl ConversationEventPayload {
             Self::Instructions(instruction_set) => {
                 format!("instructions {}", instruction_set.describe())
             }
+            Self::Observation(event) => format!("observation {}", event.describe()),
+            Self::ObservationRemoved(event) => {
+                format!("observation_removed {}", event.describe())
+            }
             Self::Tools(toolset_definition) => {
                 format!("tools {}", toolset_definition.describe())
             }
@@ -161,7 +165,12 @@ impl ConversationEventPayload {
             Self::Context(event) => event
                 .ensure_valid()
                 .map_err(InvalidConversationEvent::Context),
-            Self::Instructions(_) | Self::Tools(_) => Ok(()),
+            Self::Instructions(_) => Ok(()),
+            Self::Observation(event) => event
+                .ensure_valid()
+                .map_err(InvalidConversationEvent::Observation),
+            Self::ObservationRemoved(_) => Ok(()),
+            Self::Tools(_) => Ok(()),
         }
     }
 }

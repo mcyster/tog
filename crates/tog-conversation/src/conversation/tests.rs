@@ -10,8 +10,9 @@ use super::{
 use crate::conversation::{
     AssistantResponse, Context, ConversationEvent, ConversationEventId, ConversationEventPayload,
     Instruction, InstructionSet, ModelContinuation, ModelId, ModelOutcome, ModelRequest,
-    ModelResponse, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest,
-    ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
+    ModelResponse, ModelSource, ModelSpecificEvent, Observation, ObservationRemoval,
+    ObservationSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome,
+    TurnStart, User, UserContent,
 };
 use tog_tool::{FailureCategory, OperationFailure, ToolDefinition, ToolName, ToolsetDefinition};
 
@@ -839,4 +840,154 @@ fn an_operation_failure_round_trips_category_message_and_details() {
     );
     assert_eq!(restored.details(), Some(&json!({ "timeout_seconds": 1 })));
     assert!(restored.retryable());
+}
+
+fn observation(source: &str, content: &str) -> Observation {
+    Observation::try_new(
+        ObservationSource::try_new(source.to_owned())
+            .expect("the observation source should be valid"),
+        content.to_owned(),
+    )
+    .expect("the observation should be valid")
+}
+
+fn observation_set_event(
+    conversation_id: ConversationId,
+    source: &str,
+    content: &str,
+) -> ConversationEvent {
+    record(
+        conversation_id,
+        ConversationEventPayload::Observation(observation(source, content)),
+    )
+}
+
+fn observation_removal_event(conversation_id: ConversationId, source: &str) -> ConversationEvent {
+    record(
+        conversation_id,
+        ConversationEventPayload::ObservationRemoved(ObservationRemoval::new(
+            ObservationSource::try_new(source.to_owned())
+                .expect("the observation source should be valid"),
+        )),
+    )
+}
+
+fn model_request(
+    conversation_id: ConversationId,
+    turn_id: ConversationEventId,
+    input_through: ConversationEventId,
+) -> ConversationEvent {
+    complete(
+        conversation_id,
+        ConversationEventPayload::ModelRequest(
+            ModelRequest::new(turn_id, source(), input_through, Vec::new(), None, None)
+                .expect("the model request should be valid"),
+        ),
+    )
+}
+
+fn turn_end_event(
+    conversation_id: ConversationId,
+    turn_id: ConversationEventId,
+) -> ConversationEvent {
+    complete(
+        conversation_id,
+        ConversationEventPayload::TurnEnd(
+            TurnEnd::new(turn_id, TurnOutcome::Succeeded).expect("the turn end should be valid"),
+        ),
+    )
+}
+
+fn turn_and_request(
+    conversation_id: ConversationId,
+    text: &str,
+) -> (ConversationEvent, ConversationEvent, ConversationEvent) {
+    let user = user_event(conversation_id, text);
+    let turn_start = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(Some(user.id()), user.id())),
+    );
+    let request = model_request(conversation_id, turn_start.id(), user.id());
+    (user, turn_start, request)
+}
+
+#[test]
+fn observation_returns_the_effective_value_for_a_source() {
+    let conversation_id = ConversationId::new();
+    let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
+    let second_user = user_event(conversation_id, "two");
+    let second_turn = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(
+            Some(second_user.id()),
+            second_user.id(),
+        )),
+    );
+    let second_request = model_request(conversation_id, second_turn.id(), second_user.id());
+    let first_turn_id = first_turn.id();
+    let source = ObservationSource::try_new("cli.working_directory".to_owned())
+        .expect("the observation source should be valid");
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        first_user,
+        first_turn,
+        first_request,
+        turn_end_event(conversation_id, first_turn_id),
+        observation_set_event(conversation_id, "cli.working_directory", "/b"),
+        second_user,
+        second_turn,
+        second_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    let effective = view
+        .observation(&source)
+        .expect("the observation should be present");
+    assert_eq!(
+        (effective.source().as_str(), effective.content()),
+        ("cli.working_directory", "/b")
+    );
+}
+
+#[test]
+fn observation_returns_none_after_a_removal_or_before_any_set() {
+    let conversation_id = ConversationId::new();
+    let (first_user, first_turn, first_request) = turn_and_request(conversation_id, "first");
+    let second_user = user_event(conversation_id, "two");
+    let second_turn = complete(
+        conversation_id,
+        ConversationEventPayload::TurnStart(TurnStart::new(
+            Some(second_user.id()),
+            second_user.id(),
+        )),
+    );
+    let second_request = model_request(conversation_id, second_turn.id(), second_user.id());
+    let first_turn_id = first_turn.id();
+    let source = ObservationSource::try_new("cli.working_directory".to_owned())
+        .expect("the observation source should be valid");
+    let absent = ObservationSource::try_new("time.current".to_owned())
+        .expect("the observation source should be valid");
+    let conversation = ConversationHistory::from_events(vec![
+        observation_set_event(conversation_id, "cli.working_directory", "/a"),
+        first_user,
+        first_turn,
+        first_request,
+        turn_end_event(conversation_id, first_turn_id),
+        observation_removal_event(conversation_id, "cli.working_directory"),
+        second_user,
+        second_turn,
+        second_request,
+    ])
+    .expect("the conversation should be valid");
+
+    let view = ConversationView::latest(&conversation);
+    assert!(
+        view.observation(&source).is_none(),
+        "a removed observation must not be effective"
+    );
+    assert!(
+        view.observation(&absent).is_none(),
+        "a never-set observation must not be effective"
+    );
 }

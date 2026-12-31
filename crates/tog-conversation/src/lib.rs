@@ -13,9 +13,10 @@ pub use conversation::{
     InvalidAutomation, InvalidContext, InvalidConversation, InvalidConversationEvent,
     InvalidConversationEventId, InvalidConversationId, InvalidInstruction, InvalidInstructionSet,
     InvalidModelData, InvalidModelId, InvalidModelRequest, InvalidModelResponse,
-    InvalidModelSpecificEvent, InvalidProviderId, InvalidToolOutcome, InvalidToolRequest,
-    InvalidTurnOutcome, InvalidUsage, InvalidUser, ModelContinuation, ModelData, ModelEvent,
-    ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent,
+    InvalidModelSpecificEvent, InvalidObservation, InvalidObservationSource, InvalidProviderId,
+    InvalidToolOutcome, InvalidToolRequest, InvalidTurnOutcome, InvalidUsage, InvalidUser,
+    ModelContinuation, ModelData, ModelEvent, ModelId, ModelOutcome, ModelRequest, ModelResponse,
+    ModelSource, ModelSpecificEvent, Observation, ObservationRemoval, ObservationSource,
     ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, Usage,
     User, UserContent,
 };

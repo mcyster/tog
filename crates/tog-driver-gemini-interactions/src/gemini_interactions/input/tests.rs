@@ -4,35 +4,61 @@ use serde_json::{Map, json};
 
 use super::super::PROVIDER_PAYLOAD_VERSION;
 use super::super::tests::{
-    conversation_event, source, thought_event, tool_definition, turn_and_request, user_event,
+    conversation_event, current_request, source, thought_event, tool_definition, turn_and_request,
+    user_event,
 };
 use super::interactions_input;
 use tog_conversation::{
-    AssistantResponse, ConversationEventPayload, ConversationHistory, ConversationId, ModelData,
-    ModelId, ModelRequest, ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse,
-    TurnStart,
+    AssistantResponse, Conversation, ConversationEventId, ConversationEventPayload,
+    ConversationHistory, ConversationId, ModelData, ModelId, ModelRequest, ModelSource,
+    Observation, ObservationSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart,
 };
+use tog_model_driver::{ModelInputEvent, ModelRequestInput};
 use tog_tool::ToolName;
+
+fn last_model_request_id(conversation: &dyn Conversation) -> ConversationEventId {
+    conversation
+        .events()
+        .iter()
+        .rev()
+        .find_map(|event| match event.payload() {
+            ConversationEventPayload::ModelRequest(_) => Some(event.id()),
+            _ => None,
+        })
+        .expect("the conversation has a model request")
+}
+
+fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'a>> {
+    let request_id = last_model_request_id(conversation);
+    ModelRequestInput::new(conversation, request_id)
+        .expect("the model request input should resolve")
+        .events()
+        .collect()
+}
 
 #[test]
 fn interactions_input_projects_canonical_events_in_order() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
-    let request_id = model_request.id();
-    let assistant = AssistantResponse::new(request_id, "Hello.".to_owned())
-        .expect("the assistant response should be valid");
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = prior_request.id();
+    let assistant_record = conversation_event(
+        conversation_id,
+        ConversationEventPayload::AssistantResponse(
+            AssistantResponse::new(request_id, "Hello.".to_owned())
+                .expect("the assistant response should be valid"),
+        ),
+    );
+    let request = current_request(conversation_id, turn_start.id(), assistant_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::AssistantResponse(assistant),
-        ),
+        prior_request,
+        assistant_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
-    let input = interactions_input(conversation.events(), &source());
+    let input = interactions_input(&input_events(&conversation), &source());
     assert_eq!(
         input,
         json!([
@@ -51,8 +77,8 @@ fn interactions_input_projects_canonical_events_in_order() {
 #[test]
 fn interactions_input_replays_thought_then_outputs_and_tool_results() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run pwd");
-    let request_id = model_request.id();
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Run pwd");
+    let request_id = prior_request.id();
     let thought_record = conversation_event(
         conversation_id,
         thought_event(
@@ -91,19 +117,21 @@ fn interactions_input_replays_thought_then_outputs_and_tool_results() {
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
+    let request = current_request(conversation_id, turn_start.id(), tool_response_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
+        prior_request,
         thought_record,
         assistant_record,
         tool_request_record,
         tool_response_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
     assert_eq!(
-        interactions_input(conversation.events(), &source()),
+        interactions_input(&input_events(&conversation), &source(),),
         json!([
             {
                 "type": "user_input",
@@ -156,7 +184,7 @@ fn interactions_input_skips_incompatible_thought_and_keeps_portable_outputs() {
             .expect("the conversation should be valid");
 
     assert_eq!(
-        interactions_input(conversation.events(), &source()),
+        interactions_input(&input_events(&conversation), &source()),
         json!([
             {
                 "type": "user_input",
@@ -170,8 +198,8 @@ fn interactions_input_skips_incompatible_thought_and_keeps_portable_outputs() {
 #[test]
 fn interactions_input_falls_back_to_the_event_id_when_no_provider_call_id() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
-    let request_id = model_request.id();
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = prior_request.id();
     let tool_request_record = conversation_event(
         conversation_id,
         ConversationEventPayload::ToolRequest(
@@ -192,16 +220,18 @@ fn interactions_input_falls_back_to_the_event_id_when_no_provider_call_id() {
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
+    let request = current_request(conversation_id, turn_start.id(), tool_response_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
+        prior_request,
         tool_request_record,
         tool_response_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
-    let input = interactions_input(conversation.events(), &source());
+    let input = interactions_input(&input_events(&conversation), &source());
     assert_eq!(
         input[1]["id"],
         tool_request_id.to_string(),
@@ -254,7 +284,7 @@ fn interactions_input_skips_thought_from_a_different_model() {
             .expect("the conversation should be valid");
 
     assert_eq!(
-        interactions_input(conversation.events(), &source()),
+        interactions_input(&input_events(&conversation), &source()),
         json!([
             {
                 "type": "user_input",
@@ -292,5 +322,42 @@ fn provider_tools_translate_definitions_without_dropping_schema_metadata() {
             .get("$schema")
             .is_some(),
         "the recorded definition must keep its schema metadata"
+    );
+}
+
+#[test]
+fn interactions_input_translates_observation_items() {
+    let observation = Observation::try_new(
+        ObservationSource::try_new("cli.working_directory".to_owned())
+            .expect("the observation source should be valid"),
+        "/projects".to_owned(),
+    )
+    .expect("the observation should be valid");
+    let removed = ObservationSource::try_new("time.current".to_owned())
+        .expect("the observation source should be valid");
+    let events = vec![
+        ModelInputEvent::Observation {
+            id: ConversationEventId::new(),
+            observation: &observation,
+        },
+        ModelInputEvent::ObservationRemoved {
+            id: ConversationEventId::new(),
+            source: &removed,
+        },
+    ];
+
+    assert_eq!(
+        interactions_input(&events, &source()),
+        json!([
+            {
+                "type": "user_input",
+                "content": [{ "type": "text", "text": "[Observation] [cli.working_directory]: /projects" }]
+            },
+            {
+                "type": "user_input",
+                "content": [{ "type": "text", "text": "[Observation removed] time.current" }]
+            }
+        ]),
+        "the driver must translate observation and removal items"
     );
 }

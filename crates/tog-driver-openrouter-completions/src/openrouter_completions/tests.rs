@@ -11,10 +11,21 @@ use tog_conversation::{
     AssistantResponse, Conversation, ConversationEvent, ConversationEventId,
     ConversationEventPayload, ConversationEventPersistence, ConversationHistory, ConversationId,
     Instruction, InstructionSet, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest,
-    ModelSource, ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnStart, User, UserContent,
+    ModelSource, Observation, ObservationSource, ProviderId, ToolOutcome, ToolRequest,
+    ToolResponse, TurnStart, User, UserContent,
 };
-use tog_model_driver::{ModelDriver, ModelDriverOutput, ModelOutputStream, TurnInput};
+use tog_model_driver::{
+    ModelDriver, ModelDriverOutput, ModelInputEvent, ModelOutputStream, ModelRequestInput,
+};
 use tog_tool::{FailureCategory, ToolDefinition, ToolName};
+
+fn input_events<'a>(conversation: &'a dyn Conversation) -> Vec<ModelInputEvent<'a>> {
+    let request_id = last_model_request_id(conversation);
+    ModelRequestInput::new(conversation, request_id)
+        .expect("the model request input should resolve")
+        .events()
+        .collect()
+}
 
 use super::{
     ModelDriverEvent, OpenRouterCompletionsError, OpenRouterCompletionsModelDriver,
@@ -65,6 +76,20 @@ fn turn_and_request(
     (user, turn_start, model_request)
 }
 
+fn current_request(
+    conversation_id: ConversationId,
+    turn_id: ConversationEventId,
+    input_through: ConversationEventId,
+) -> ConversationEvent {
+    conversation_event(
+        conversation_id,
+        ConversationEventPayload::ModelRequest(
+            ModelRequest::new(turn_id, source(), input_through, Vec::new(), None, None)
+                .expect("the model request should be valid"),
+        ),
+    )
+}
+
 fn source() -> ModelSource {
     ModelSource::new(
         ProviderId::from_str("openrouter").expect("the provider should be valid"),
@@ -75,23 +100,27 @@ fn source() -> ModelSource {
 #[test]
 fn chat_messages_projects_canonical_events_and_ignores_auxiliary_records() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Hello");
-    let request_id = model_request.id();
-    let assistant = AssistantResponse::new(request_id, "Hello.".to_owned())
-        .expect("the assistant response should be valid");
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Hello");
+    let request_id = prior_request.id();
+    let assistant_record = conversation_event(
+        conversation_id,
+        ConversationEventPayload::AssistantResponse(
+            AssistantResponse::new(request_id, "Hello.".to_owned())
+                .expect("the assistant response should be valid"),
+        ),
+    );
+    let request = current_request(conversation_id, turn_start.id(), assistant_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::AssistantResponse(assistant),
-        ),
+        prior_request,
+        assistant_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
     assert_eq!(
-        chat_messages(conversation.events(), None),
+        chat_messages(&input_events(&conversation), None),
         json!([
             { "role": "user", "content": "Hello" },
             { "role": "assistant", "content": "Hello." }
@@ -116,7 +145,7 @@ fn chat_messages_prepends_a_system_message_with_the_effective_instructions() {
     ])
     .expect("the instruction set should be valid");
 
-    let messages = chat_messages(conversation.events(), Some(&instruction_set));
+    let messages = chat_messages(&input_events(&conversation), Some(&instruction_set));
 
     assert_eq!(
         messages[0],
@@ -128,7 +157,7 @@ fn chat_messages_prepends_a_system_message_with_the_effective_instructions() {
     );
     assert_eq!(messages[1]["role"], "user");
 
-    let without_instructions = chat_messages(conversation.events(), None);
+    let without_instructions = chat_messages(&input_events(&conversation), None);
     assert_eq!(
         without_instructions[0]["role"], "user",
         "no system message must appear when the instruction set is empty or absent"
@@ -184,8 +213,8 @@ fn provider_tools_translate_definitions_into_chat_function_format() {
 #[test]
 fn chat_messages_reconstructs_tool_requests_and_responses() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run pwd");
-    let request_id = model_request.id();
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Run pwd");
+    let request_id = prior_request.id();
     let model_data = ModelData::new(Map::from_iter([(
         "call_id".to_owned(),
         Value::String("call_native".to_owned()),
@@ -210,17 +239,19 @@ fn chat_messages_reconstructs_tool_requests_and_responses() {
             ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
         )),
     );
+    let request = current_request(conversation_id, turn_start.id(), response_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
+        prior_request,
         tool_request_record,
         response_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
     assert_eq!(
-        chat_messages(conversation.events(), None),
+        chat_messages(&input_events(&conversation), None),
         json!([
             { "role": "user", "content": "Run pwd" },
             {
@@ -268,8 +299,8 @@ fn tool_request_event(
 #[test]
 fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run both");
-    let request_id = model_request.id();
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Run both");
+    let request_id = prior_request.id();
     let first_request = tool_request_event(
         conversation_id,
         request_id,
@@ -286,30 +317,34 @@ fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
     );
     let first_request_id = first_request.id();
     let second_request_id = second_request.id();
+    let first_response = conversation_event(
+        conversation_id,
+        ConversationEventPayload::ToolResponse(ToolResponse::new(
+            first_request_id,
+            ToolOutcome::succeeded(json!({ "stdout": "/" })),
+        )),
+    );
+    let second_response = conversation_event(
+        conversation_id,
+        ConversationEventPayload::ToolResponse(ToolResponse::new(
+            second_request_id,
+            ToolOutcome::succeeded(json!({ "stdout": "/" })),
+        )),
+    );
+    let request = current_request(conversation_id, turn_start.id(), second_response.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
+        prior_request,
         first_request,
         second_request,
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::ToolResponse(ToolResponse::new(
-                first_request_id,
-                ToolOutcome::succeeded(json!({ "stdout": "/" })),
-            )),
-        ),
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::ToolResponse(ToolResponse::new(
-                second_request_id,
-                ToolOutcome::succeeded(json!({ "stdout": "/" })),
-            )),
-        ),
+        first_response,
+        second_response,
+        request,
     ])
     .expect("the conversation should be valid");
 
-    let messages = chat_messages(conversation.events(), None);
+    let messages = chat_messages(&input_events(&conversation), None);
     let tool_calls = messages
         .as_array()
         .expect("the messages should be an array")
@@ -337,8 +372,8 @@ fn chat_messages_merges_parallel_tool_calls_into_one_assistant_message() {
 #[test]
 fn chat_messages_falls_back_to_the_event_id_when_no_provider_call_id() {
     let conversation_id = ConversationId::new();
-    let (user, turn_start, model_request) = turn_and_request(conversation_id, "Run pwd");
-    let request_id = model_request.id();
+    let (user, turn_start, prior_request) = turn_and_request(conversation_id, "Run pwd");
+    let request_id = prior_request.id();
     let request_record = tool_request_event(
         conversation_id,
         request_id,
@@ -347,22 +382,25 @@ fn chat_messages_falls_back_to_the_event_id_when_no_provider_call_id() {
         None,
     );
     let fallback_id = request_record.id();
+    let response_record = conversation_event(
+        conversation_id,
+        ConversationEventPayload::ToolResponse(ToolResponse::new(
+            fallback_id,
+            ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
+        )),
+    );
+    let request = current_request(conversation_id, turn_start.id(), response_record.id());
     let conversation = ConversationHistory::from_events(vec![
         user,
         turn_start,
-        model_request,
+        prior_request,
         request_record,
-        conversation_event(
-            conversation_id,
-            ConversationEventPayload::ToolResponse(ToolResponse::new(
-                fallback_id,
-                ToolOutcome::succeeded(json!({ "stdout": "/tmp\n" })),
-            )),
-        ),
+        response_record,
+        request,
     ])
     .expect("the conversation should be valid");
 
-    let messages = chat_messages(conversation.events(), None);
+    let messages = chat_messages(&input_events(&conversation), None);
     let messages = messages
         .as_array()
         .expect("the messages should be an array");
@@ -1025,19 +1063,27 @@ fn a_context_limit_http_response_is_a_semantic_context_limit() {
 
 fn test_conversation(text: &str) -> ConversationHistory {
     let conversation_id = ConversationId::new();
-    ConversationHistory::from_events(vec![user_event(conversation_id, text)])
+    let (user, turn_start, model_request) = turn_and_request(conversation_id, text);
+    ConversationHistory::from_events(vec![user, turn_start, model_request])
         .expect("the conversation should be valid")
 }
 
-fn driver_request(conversation: &dyn Conversation) -> TurnInput<'_> {
-    let model_request_id = ConversationEventId::new();
-    let boundary = conversation
+fn last_model_request_id(conversation: &dyn Conversation) -> ConversationEventId {
+    conversation
         .events()
-        .last()
-        .map(|event| event.id())
-        .expect("the conversation has events");
-    TurnInput::new(conversation, model_request_id, boundary)
-        .expect("the input boundary should resolve")
+        .iter()
+        .rev()
+        .find_map(|event| match event.payload() {
+            ConversationEventPayload::ModelRequest(_) => Some(event.id()),
+            _ => None,
+        })
+        .expect("the conversation has a model request")
+}
+
+fn driver_request(conversation: &dyn Conversation) -> ModelRequestInput<'_> {
+    let request_id = last_model_request_id(conversation);
+    ModelRequestInput::new(conversation, request_id)
+        .expect("the model request input should resolve")
 }
 
 fn read_request(connection: &TcpStream) -> Value {
@@ -1292,4 +1338,35 @@ async fn a_context_limit_http_response_becomes_a_failed_terminal() {
     ));
     assert!(model_events.next().await.is_none());
     server.join().expect("the mock server should stop");
+}
+
+#[test]
+fn chat_messages_translates_observation_items() {
+    let observation = Observation::try_new(
+        ObservationSource::try_new("cli.working_directory".to_owned())
+            .expect("the observation source should be valid"),
+        "/projects".to_owned(),
+    )
+    .expect("the observation should be valid");
+    let removed = ObservationSource::try_new("time.current".to_owned())
+        .expect("the observation source should be valid");
+    let events = vec![
+        ModelInputEvent::Observation {
+            id: ConversationEventId::new(),
+            observation: &observation,
+        },
+        ModelInputEvent::ObservationRemoved {
+            id: ConversationEventId::new(),
+            source: &removed,
+        },
+    ];
+
+    assert_eq!(
+        chat_messages(&events, None),
+        json!([
+            { "role": "user", "content": "[Observation] [cli.working_directory]: /projects" },
+            { "role": "user", "content": "[Observation removed] time.current" }
+        ]),
+        "the driver must translate observation and removal items"
+    );
 }

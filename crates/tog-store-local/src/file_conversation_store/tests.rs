@@ -10,8 +10,8 @@ use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload, ConversationId,
     ConversationStore, ConversationStoreError, Instruction, InstructionSet, InvalidAppend,
     ModelContinuation, ModelData, ModelId, ModelOutcome, ModelRequest, ModelResponse, ModelSource,
-    ProviderId, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User,
-    UserContent,
+    Observation, ObservationRemoval, ObservationSource, ProviderId, ToolOutcome, ToolRequest,
+    ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
 };
 use tog_tool::{ToolDefinition, ToolName, ToolsetDefinition};
 
@@ -719,4 +719,74 @@ fn competing_writers_appending_after_the_same_event_commit_exactly_once() {
         .get(conversation_id)
         .expect("the conversation should load");
     assert_eq!(conversation.events().len(), 2);
+}
+
+#[test]
+fn event_store_round_trips_observation_history_and_effective_observations() {
+    let store = temporary_store();
+    let conversation_id = ConversationId::new();
+    let first = observation_event(conversation_id, "cli.working_directory", "/home/mark");
+    let first_id = first.id();
+    store
+        .append(conversation_id, None, vec![first])
+        .expect("the first observation should persist");
+    let removal = observation_removal_event(conversation_id, "cli.working_directory");
+    let removal_id = removal.id();
+    store
+        .append(conversation_id, Some(first_id), vec![removal])
+        .expect("the removal should persist");
+    let replacement = observation_event(
+        conversation_id,
+        "cli.working_directory",
+        "/home/mark/projects/health-log",
+    );
+    store
+        .append(conversation_id, Some(removal_id), vec![replacement])
+        .expect("the replacement should persist");
+
+    let conversation = loaded(&store, conversation_id);
+    assert_eq!(
+        conversation.events().len(),
+        3,
+        "the full observation history must survive persistence"
+    );
+    let view = tog_conversation::ConversationView::latest(conversation.as_ref());
+    let source = tog_conversation::ObservationSource::try_new("cli.working_directory".to_owned())
+        .expect("the observation source should be valid");
+    let effective = view
+        .observation(&source)
+        .map(|value| (value.source().as_str(), value.content()));
+    assert_eq!(
+        effective,
+        Some(("cli.working_directory", "/home/mark/projects/health-log")),
+        "the reconstructed effective observation must reflect the lifecycle"
+    );
+}
+
+fn observation_event(
+    conversation_id: ConversationId,
+    source: &str,
+    content: &str,
+) -> ConversationEvent {
+    ConversationEvent::new(
+        conversation_id,
+        ConversationEventPayload::Observation(
+            Observation::try_new(
+                ObservationSource::try_new(source.to_owned())
+                    .expect("the observation source should be valid"),
+                content.to_owned(),
+            )
+            .expect("the observation should be valid"),
+        ),
+    )
+}
+
+fn observation_removal_event(conversation_id: ConversationId, source: &str) -> ConversationEvent {
+    ConversationEvent::new(
+        conversation_id,
+        ConversationEventPayload::ObservationRemoved(ObservationRemoval::new(
+            ObservationSource::try_new(source.to_owned())
+                .expect("the observation source should be valid"),
+        )),
+    )
 }

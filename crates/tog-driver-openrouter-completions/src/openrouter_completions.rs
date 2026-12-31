@@ -11,14 +11,14 @@ use schemars::Schema;
 use serde_json::{Map, Value, json};
 
 use tog_conversation::{
-    AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
-    InstructionSet, InvalidAssistantResponse, InvalidModelResponse, InvalidModelSpecificEvent,
-    InvalidToolRequest, ModelContinuation, ModelData, ModelId, ModelOutcome, ModelResponse,
-    ModelSource, ModelSpecificEvent, ProviderId, ToolRequest, Usage, UserContent,
+    AssistantResponse, ConversationEventId, InstructionSet, InvalidAssistantResponse,
+    InvalidModelResponse, InvalidModelSpecificEvent, InvalidToolRequest, ModelContinuation,
+    ModelData, ModelId, ModelOutcome, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
+    ToolRequest, Usage, UserContent,
 };
 use tog_model_driver::{
-    ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelOutputStream,
-    TurnInput,
+    ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelInputEvent,
+    ModelOutputStream, ModelRequestInput,
 };
 use tog_tool::{FailureCategory, OperationFailure, ToolName};
 
@@ -118,16 +118,16 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
 
     fn invoke<'invoke>(
         &'invoke self,
-        input: TurnInput<'invoke>,
+        input: ModelRequestInput<'invoke>,
     ) -> BoxFuture<'invoke, Result<ModelOutputStream, ModelDriverError>> {
         let model_request_id = input.model_request_id();
-        let events = input.events();
         let mut request_body = Map::new();
         request_body.insert(
             "model".to_owned(),
             Value::String(self.source.model().as_str().to_owned()),
         );
-        let messages = chat_messages(events, input.instructions());
+        let events: Vec<ModelInputEvent> = input.events().collect();
+        let messages = chat_messages(&events, input.instructions());
         request_body.insert("messages".to_owned(), messages);
         let provider_tools = input
             .tools()
@@ -212,7 +212,7 @@ impl ModelDriver for OpenRouterCompletionsModelDriver {
     }
 }
 
-fn chat_messages(events: &[ConversationEvent], instruction_set: Option<&InstructionSet>) -> Value {
+fn chat_messages(events: &[ModelInputEvent], instruction_set: Option<&InstructionSet>) -> Value {
     let provider_call_ids = provider_tool_call_ids(events);
     let mut messages = Vec::<Value>::new();
     if let Some(rendered_instructions) = render_instructions(instruction_set) {
@@ -223,8 +223,8 @@ fn chat_messages(events: &[ConversationEvent], instruction_set: Option<&Instruct
     }
     let mut open_assistant: Option<(usize, ConversationEventId)> = None;
     for event in events {
-        let content = match event.payload() {
-            ConversationEventPayload::User(user) => {
+        let content = match event {
+            ModelInputEvent::User { user, .. } => {
                 let text = user
                     .content()
                     .iter()
@@ -235,16 +235,16 @@ fn chat_messages(events: &[ConversationEvent], instruction_set: Option<&Instruct
                     .join("\n");
                 Some(json!({ "role": "user", "content": text }))
             }
-            ConversationEventPayload::AssistantResponse(response) => {
+            ModelInputEvent::AssistantResponse { response, .. } => {
                 let message = json!({ "role": "assistant", "content": response.content() });
                 open_assistant = Some((messages.len(), response.model_request_id()));
                 Some(message)
             }
-            ConversationEventPayload::ToolRequest(request) => {
+            ModelInputEvent::ToolRequest { id, request } => {
                 let call_id = provider_call_ids
-                    .get(&event.id())
+                    .get(id)
                     .cloned()
-                    .unwrap_or_else(|| event.id().to_string());
+                    .unwrap_or_else(|| id.to_string());
                 let tool_call = json!({
                     "id": call_id,
                     "type": "function",
@@ -279,7 +279,7 @@ fn chat_messages(events: &[ConversationEvent], instruction_set: Option<&Instruct
                     }
                 }
             }
-            ConversationEventPayload::ToolResponse(response) => {
+            ModelInputEvent::ToolResponse { response, .. } => {
                 let call_id = provider_call_ids
                     .get(&response.tool_request_id())
                     .cloned()
@@ -292,15 +292,21 @@ fn chat_messages(events: &[ConversationEvent], instruction_set: Option<&Instruct
                         .expect("the tool response outcome should serialize"),
                 }))
             }
-            ConversationEventPayload::TurnStart(_)
-            | ConversationEventPayload::TurnEnd(_)
-            | ConversationEventPayload::ModelRequest(_)
-            | ConversationEventPayload::ModelResponse(_)
-            | ConversationEventPayload::ModelSpecificEvent(_)
-            | ConversationEventPayload::Automation(_)
-            | ConversationEventPayload::Context(_)
-            | ConversationEventPayload::Instructions(_)
-            | ConversationEventPayload::Tools(_) => None,
+            ModelInputEvent::Observation { observation, .. } => Some(json!({
+                "role": "user",
+                "content": format!(
+                    "[Observation] [{}]: {}",
+                    observation.source(),
+                    observation.content()
+                ),
+            })),
+            ModelInputEvent::ObservationRemoved { source, .. } => Some(json!({
+                "role": "user",
+                "content": format!("[Observation removed] {source}"),
+            })),
+            ModelInputEvent::ModelRequest { .. }
+            | ModelInputEvent::ModelResponse { .. }
+            | ModelInputEvent::ModelSpecificEvent { .. } => None,
         };
         if let Some(content) = content {
             messages.push(content);
@@ -341,12 +347,12 @@ fn render_instructions(instruction_set: Option<&InstructionSet>) -> Option<Strin
     Some(rendered)
 }
 
-fn provider_tool_call_ids(events: &[ConversationEvent]) -> HashMap<ConversationEventId, String> {
+fn provider_tool_call_ids(events: &[ModelInputEvent]) -> HashMap<ConversationEventId, String> {
     events
         .iter()
-        .filter_map(|event| match event.payload() {
-            ConversationEventPayload::ToolRequest(request) => {
-                provider_tool_call_id(request).map(|call_id| (event.id(), call_id))
+        .filter_map(|event| match event {
+            ModelInputEvent::ToolRequest { id, request } => {
+                provider_tool_call_id(request).map(|call_id| (*id, call_id))
             }
             _ => None,
         })

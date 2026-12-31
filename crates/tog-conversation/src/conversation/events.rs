@@ -4,6 +4,7 @@ mod error;
 mod event;
 mod instruction;
 mod model;
+mod observation;
 #[cfg(test)]
 mod tests;
 mod tool_response;
@@ -28,6 +29,10 @@ pub use model::{
     InvalidToolRequest, InvalidUsage, ModelContinuation, ModelData, ModelEvent, ModelId,
     ModelOutcome, ModelRequest, ModelResponse, ModelSource, ModelSpecificEvent, ProviderId,
     ToolRequest, Usage,
+};
+pub use observation::{
+    InvalidObservation, InvalidObservationSource, Observation, ObservationRemoval,
+    ObservationSource,
 };
 pub use tool_response::{InvalidToolOutcome, ToolOutcome, ToolResponse};
 pub use turn_end::{InvalidTurnOutcome, TurnEnd, TurnOutcome};
@@ -73,6 +78,8 @@ pub enum ConversationEventPayload {
     Automation(Automation),
     Context(Context),
     Instructions(InstructionSet),
+    Observation(Observation),
+    ObservationRemoved(ObservationRemoval),
     Tools(ToolsetDefinition),
 }
 
@@ -96,4 +103,5 @@ pub enum InvalidConversationEvent {
     ModelSpecificEvent(InvalidModelSpecificEvent),
     Automation(InvalidAutomation),
     Context(InvalidContext),
+    Observation(InvalidObservation),
 }
