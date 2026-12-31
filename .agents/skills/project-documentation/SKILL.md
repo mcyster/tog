@@ -41,14 +41,14 @@ same change when the work changes their meaning.
   open choices. Make proposal, acceptance, and implementation state clear in prose.
 - `docs/designs/` holds detailed approaches linked from plans. A design can describe
   proposed behavior; identify earlier or superseded material explicitly.
-- `docs/notes/` holds dated investigations and developing thoughts. Notes may be
-  incomplete, superseded, or wrong; they are not authoritative.
+- `docs/notes/` holds dated ideas, investigations, and open questions. A note can
+  be a single paragraph. It records thinking at the time and carries no authority.
 - `docs/memory/` holds dated notes agents write for themselves and future agents.
   Memory may be informal and incomplete; it is not authoritative project guidance.
 
 Keep existing topic references directly under `docs/` until moving them improves
-navigation. Keep undeveloped possibilities in `docs/ideas.md`. Do not create a
-companion design or a new directory merely to fill out this structure.
+navigation. Do not create a companion design or a new directory merely to fill
+out this structure.
 
 ## File names
 
