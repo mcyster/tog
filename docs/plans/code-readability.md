@@ -192,19 +192,24 @@ recommended: they enforce stylistic dogma rather than tog's principles.
 ### rustfmt
 
 Keep the default stable configuration. It is consistent with the 2024 style
-guards, passes with zero diffs, and the awkward guard-arm layout is the
-Style-Guide-mandated output for that construct — not an option that can be
-turned off. `max_width = 120` would keep the example on one line but changes
-714 files, which is not justified for readability. Relevant options that might
-help are stable-only incomplete: `fn_params_layout`, `use_small_heuristics`,
-and `match_arm_blocks` (the latter is unstable, nightly-only). None addresses
-the guard-arm case.
+guards and passes with zero diffs. No stable rustfmt option changes the
+guard-arm layout, and none is in scope: `max_width = 120` would keep the
+example on one line but changes 714 files; `match_arm_blocks`, `brace_style`,
+and `control_brace_style` are unstable and nightly-only.
 
-Recommendation: document the guard-arm convention (move the condition into the
-arm body) in the development standards, and have agents apply it. Do not add a
-`rustfmt.toml` for readability purposes. Consider pinning
-`style_edition = "2024"` in a `rustfmt.toml` later for explicitness, without
-behavior change.
+The outdented-brace layout is not acceptable even though rustfmt emits it.
+Rustfmt cannot be configured to stop producing it for guarded arms whose
+pattern and guard exceed the width. The fix is the source-level restructure:
+move the condition into the arm body. rustfmt preserves that form, and it is
+the readable layout (see [before and after](#before-and-after)). Track
+rust-lang/rust#152763, the planned rustfmt change that will eventually keep
+`=>` and `{` together.
+
+Do not add a custom check for the layout. A bespoke script that greps for
+`=>` followed by a bare `{` is a fix patched over rustfmt's limitation, not a
+maintained solution: it duplicates what the formatter should express, needs
+its own maintenance, and would be removed or ignored as rustfmt changes. Fix
+the code that triggers the layout instead.
 
 ### Clippy
 
@@ -427,15 +432,25 @@ Phase 2, one change: fix or allow the four `match_same_arms`, three
 `if_not_else`, and two `similar_names` locations (production and test), then
 deny those lints. This is a small, reviewable diff.
 
-Phase 3, advisory: add Lizard to the flake dev shell and document the report
+Phase 3, one change: restructure the five current outdented-brace sites so
+each guarded arm reads with the condition inside the body. They are the
+`ModelSpecificEvent` arm in `tog-cli/src/command_line.rs:290`, the Transport
+arms in `tog-driver-openrouter-responses/src/openrouter_responses.rs:275`,
+`tog-driver-gemini-interactions/src/gemini_interactions.rs:275`, and
+`tog-driver-openrouter-completions/src/openrouter_completions.rs:470`, and the
+usage-consistency arm in `tog-driver-gemini-interactions/src/gemini_interactions/usage.rs:35`.
+This is the same restructure as the PR #68 example and directly addresses the
+layout that rustfmt would otherwise emit.
+
+Phase 4, advisory: add Lizard to the flake dev shell and document the report
 command in the development standards. No gate change.
 
-Phase 4, one change: split the five largest production functions
+Phase 5, one change: split the five largest production functions
 (`too_many_lines` at threshold 100) by responsibility, then enable
 `too_many_lines` at 100. Keep the splits that create concepts; allow locally
 where the function is legitimately linear.
 
-Phase 5, later: reduce `excessive_nesting` from threshold 5 to 4 by extracting
+Phase 6, later: reduce `excessive_nesting` from threshold 5 to 4 by extracting
 named helpers out of the provider stream loops, then enable it. Each enabling
 PR must also write or verify tests for extracted behavior.
 
@@ -462,4 +477,4 @@ review step. Keep `cargo fmt --check` unchanged.
 The workspace `Cargo.toml` gains the chosen `[workspace.lints.clippy]` deny
 entries and `clippy.toml` gains the thresholds, as each phase lands. No
 production code changes are part of this proposal beyond the intentional
-refactors in Phases 2, 4, and 5.
+refactors in Phases 2, 3, 5, and 6.
