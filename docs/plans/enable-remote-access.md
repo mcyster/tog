@@ -5,87 +5,88 @@ ChatGPT. The agent opens the page, discovers what it can do, submits a request
 and checks the result. Closing the local process ends access. The developer
 can continue the conversation locally.
 
-The agreed direction is two commands and a generic HTML client served by the
-relay. The Python experiment demonstrated tool invocation through a form,
-multiline JSON round trips and page state across chat turns. It used an SSH
-tunnel and test tools. The WebSocket protocol, access policy and rollout below
-are proposed. The first milestone repeats that experiment without SSH.
+The agreed direction is a standalone application with optional forwarding.
+The Python experiment demonstrated form-based tool invocation, multiline
+JSON round trips and page state across chat turns. It used an SSH tunnel
+and test tools. The following protocol and rollout are proposed.
 
-## What each side owns
+## Run the same application locally or through a relay
 
-- `tog-remote` is a foreground application on the developer's machine. It
-  selects the conversation, chooses the tools to offer and authorizes each
-  request. It uses the engine to run turns. It needs no inbound port or
-  background service on the workstation.
-- `tog-relay` serves one static client and pairs live connections in memory.
-  It controls who may register a route and limits resource use. It has no
-  conversation store, model credentials or knowledge of individual tools.
-- The browser client connects, discovers tools and invokes them. It shows
-  instructions, tool descriptions, a JSON request field, an Execute button
-  and a JSON result. It renders remote content as text. Only the relay
-  supplies executable client code.
+```console
+$ tog-remote
+http://127.0.0.1:<port>/connect#<secret>
+
+$ tog-remote --relay https://relay.tog.sh
+https://relay.tog.sh/<route>/connect#<secret>
+```
+
+- `tog-remote` serves the HTML, JavaScript and HTTP API. It selects the
+  conversation, describes the available tools, checks each call and uses
+  the engine to run turns. By default it listens only on loopback. A local
+  desktop agent can work without DNS, a relay account or a daemon.
+- The browser loads the client that ships with that version of `tog-remote`.
+  It discovers tools and guidance, accepts a JSON request, and shows the
+  result as text. Relative URLs keep calls under the same route. Reuse the
+  tool definition vocabulary. Keep remote operations separate from the
+  tools a model may use inside a turn.
+- `tog-relay` forwards HTTP requests and responses over an outbound WebSocket
+  from the workstation. It maps a route to a live connection in memory.
+  Only changes to the forwarding protocol require compatibility work in the
+  relay. A new page or tool can ship with `tog-remote` alone.
 
 A route identifies a live connection. A grant specifies what its holder may
 do and for how long. Neither changes the terminal's current conversation.
 See [sharing](decouple-sharing.md) for the distinction between a resource
 and a grant, and [tool discovery](discover-tools.md) for call authorization.
 
-## First connection
+## Keep relay.tog.sh private from the first deployment
 
-Start with an explicit relay so a developer knows which operator handles
-their traffic. Decide later whether to default to the hosted service.
+Only the operator may publish a route. The person or agent receiving a link
+can use the granted operations without acquiring the right to publish.
+Use two independent credentials.
 
-```console
-$ tog-relay --listen 127.0.0.1:8473
-```
+1. **Registration.** Provision one random operator credential on the
+   workstation and relay through protected runtime files. Bind it to the
+   configured relay origin. Send it in the authorization header on the
+   registration handshake over TLS. Never send it to a browser or follow a
+   redirect with it. Refuse to start the hosted relay without a credential.
+   Reject missing or invalid credentials before allocating a route.
+2. **Application access.** Generate a fresh secret for each run of
+   `tog-remote`. The page reads it from the fragment, clears the fragment
+   and keeps the secret in memory. Send it in an authorization header on
+   same-origin API requests. The remote checks it before discovery and
+   every invocation, including local calls. Without it the page exposes
+   only the generic form. Give the grant a visible expiry and revoke it
+   when the process stops.
 
-On the workstation, after the relay is available through HTTPS:
+The relay assigns an unpredictable route after registration. Print the
+remote URL only after acknowledgement. Accept one active route for the
+pilot and reject replacement. Forward only the application's allowed HTTP
+methods and relative paths on that socket. Reject arbitrary destinations,
+CONNECT, route enumeration and unknown routes. Keep the registration
+endpoint separate from forwarded traffic. The local process dispatches
+requests directly to its application handlers.
 
-```console
-$ tog-remote --relay https://relay.tog.sh
-https://relay.tog.sh/connect#<route>.<secret>
-```
-
-1. The remote opens an outbound WebSocket over TLS. For the private pilot,
-   require a registration credential provisioned separately by the operator.
-   The relay assigns a fresh, unpredictable route to this socket. Reject
-   duplicate bindings. Print the URL only after registration succeeds.
-2. The remote generates a fresh capability secret. The browser loads
-   `/connect`, reads the fragment, clears it from the address bar and opens
-   a second WebSocket to the same origin. Keep the secret in page memory.
-   Test that the pasted link retains its fragment. Reopening the original
-   link can restore access while the grant is live.
-3. The relay forwards an attach request to the route owner. The remote
-   checks the secret before exposing any tools. Allow one attached browser
-   for the pilot. A failed attach cannot displace the active browser.
-4. The browser requests discovery. The remote returns the permitted tool
-   definitions and guidance. Reuse the tool definition vocabulary. Keep
-   the list of remote operations separate from the tools a model may use
-   inside a turn.
-5. The browser sends a call such as
-   `{"id":"7","name":"tog_echo","arguments":{"message":"hello"}}`.
-   The remote returns the same request ID with a result or error. Agree on
-   a protocol version at connection time and reject incompatible peers.
-   Keep routing and connection errors distinct from tool errors.
-
-The pilot trusts the relay operator. The fragment keeps the secret out of
-the initial HTTP request, but the relay serves the JavaScript and can see
-the attach message and traffic. Anyone with the link can exercise the grant.
-Keep credentials and payloads out of logs, diagnostics and conversation
-metadata. Run no third-party scripts. Validate browser origins, message
-sizes and schemas. Bound connections, pending calls, queue sizes and rates.
-Use heartbeat timeouts to reclaim dead routes. Set and display a finite
-grant lifetime. The registration credential never goes to the browser.
+The operator is trusted with the traffic and the served code. TLS ends at
+the public host. Keep secrets, authorization headers and bodies out of
+logs, diagnostics and conversation metadata. Bound connection counts,
+message sizes, queues and request rates. Validate the expected host and
+browser origin. Detect dead connections with heartbeats. Remove the route
+on disconnect and fail pending requests without replay. To revoke the
+operator credential, stop the relay, rotate the credential and restart
+with no routes.
 
 ## Deliver in independent steps
 
 ### 1. Prove the connection locally
 
-Run both commands against loopback with test tools only. Test the broker
-with two simultaneous routes. Verify that messages and replies stay on
-the right route. Exercise invalid credentials, a wrong secret, a second
-browser, expiry, a slow reader and abrupt disconnection. Reject stale
-links after either process restarts. No durable queue or automatic replay.
+Start with `tog-remote` alone and test tools only. Then run a loopback
+relay and repeat the same browser tests through it. Correlate requests and
+responses by ID and reject incompatible forwarding versions. Verify that
+the pasted link retains its fragment. Test absent and wrong credentials,
+a browser secret presented for registration, duplicate registration,
+expiry, a slow reader and abrupt disconnect. Verify that restarting either
+process leaves old relay links unusable.
 
 Use the same HTML page for local and hosted tests. On a fresh page, discover
 the tools, send multiline Unicode, retrieve the stored message by ID and
@@ -110,12 +111,15 @@ two independent HTTPS origins on the same server.
   and existing sites. Neither host should depend on the workstation tunnel.
 - **Join the tracks.** Once the local test passes, package a pinned relay
   build. Run it as an unprivileged systemd service on loopback. Inject
-  credentials at runtime outside the Nix store. Proxy the client and
-  WebSocket upgrades through the relay virtual host. Align proxy idle
+  credentials at runtime outside the Nix store. Proxy HTTP and the
+  registration WebSocket through the relay virtual host. Align proxy idle
   timeouts with the heartbeat. Keep the backend port private.
 
-Test through the public hostname with the SSH tunnel stopped. Verify both
-WebSocket upgrades, a real round trip and route removal on Ctrl-C. Restart
+Before enabling forwarding, test that registration fails without the
+operator credential, even on a fresh deployment. Keep the static response
+until this passes. Repeat the denial test through Apache. With the SSH
+tunnel stopped, register from the workstation, load the forwarded page,
+verify an echo round trip and confirm route removal on Ctrl-C. Restart
 the relay and check that the apex still works. Roll back by restoring the
 static relay response and stopping the service. Retire the experimental
 proxy separately after the hosted test succeeds.
@@ -129,7 +133,7 @@ the final outcome. Keep the engine's [turn boundaries](../architecture/conversat
 authoritative. A tool reply, assistant text or closed socket cannot establish
 that the turn finished.
 
-A browser disconnect releases its attachment. The local process can finish
+Closing the page leaves the grant live. The local process can finish
 accepted work and let a newly authorized browser check progress. If a reply
 is lost, report the uncertain outcome and reconcile by request ID before
 retrying. A repeated submission with the same ID and content must not start
@@ -143,5 +147,14 @@ cancellation from a transport failure.
 The milestone is complete when ChatGPT can submit one bounded task from a
 pasted URL, recover its outcome after reconnecting, and lose access when the
 developer stops the command. Confirm that the conversation remains readable
-locally. Review permissions and local approval before enabling shell access,
-existing conversations or open registration on the public relay.
+locally. Review permissions and local approval before enabling shell access
+or existing conversations.
+
+## Future directions
+
+Consider SSH forwarding as an alternative way to reach the standalone
+application. General-purpose tunnels and forwarding arbitrary services
+are outside this pilot. Keep public registration disabled. Before hosting
+independent publishers, isolate their browser origins. Paths on one host
+share an origin, so one publisher's JavaScript could affect another.
+Per-route subdomains with wildcard DNS and TLS are one option to evaluate.
