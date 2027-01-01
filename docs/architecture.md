@@ -44,8 +44,8 @@ together.
 | Foundation | `tog-model-driver` | Defines the contract through which a model participates in a conversation, with its input, output, and error types. | `tog-conversation`, `tog-tool` |
 | Foundation | `tog-session` | Remembers the participant's current conversation selection, defines the session persistence contract, and the `SessionKey` identity contract a surface uses to name a session. It hosts no concrete session key. | `tog-conversation` |
 | Runtime | `tog-context` | Resolves the environment available to the application. | — |
-| Runtime | `tog-engine` | Runs conversations, invokes models, dispatches tool calls and records outcomes. | `tog-conversation`, `tog-model-driver`, `tog-tool` |
-| Application | `tog-cli` | Handles command-line interaction, resolves the participant's session with `UnixSessionKey`, and selects the driver, stores and tools. | runtime and foundation crates |
+| Runtime | `tog-engine` | Runs conversations, samples and reconciles observation proposals, invokes models, dispatches tool calls and records outcomes. | `tog-conversation`, `tog-model-driver`, `tog-tool` |
+| Application | `tog-cli` | Handles command-line interaction, resolves the participant's session with `UnixSessionKey`, and selects the driver, stores, observation providers and tools. | runtime and foundation crates |
 
 The boundaries exist so each concept stays independent of the others' machines:
 
@@ -94,6 +94,16 @@ invocation. The engine reconciles a supplied set with the conversation and
 atomically records any required `Instructions` event before the `User` event.
 The conversation alone defines replacement and historical interpretation. The
 engine has no filesystem or discovery-policy dependency.
+
+The CLI selects the observation providers it registers on every user request.
+The working directory provider proposes the directory the user invoked tog from
+(the `cli.cwd` source), shared with instruction discovery, while the shell tool
+changes its own directory independently. The engine samples the registered
+providers once at submission, compares each proposal with
+`ConversationView::observation(source)`, and atomically records changed
+observations with any changed instructions and the user message before the
+`User` event. The engine knows the `ObservationProvider` contract but no
+concrete provider, so another surface can register its own sources.
 
 The CLI selects a driver and local storage. It derives a `UnixSessionKey` from
 the current process, reads that session's current conversation selection, and

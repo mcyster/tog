@@ -318,8 +318,10 @@ never recorded.
 Model drivers translate these events into provider input, rendering each
 observation as labeled descriptive content distinct from both the instruction
 channel and user-authored messages. Observations never acquire instructional
-authority. How observations are produced, such as reading the working directory
-or the current time, is separate work and is not part of this model.
+authority. Surfaces choose the providers that propose observations; the CLI's
+working directory provider reads the invocation directory, and future providers
+such as time or reboot remain application work. The model records a provider's
+proposals and does not interpret their source.
 
 ### Tools
 

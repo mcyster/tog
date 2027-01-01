@@ -8,8 +8,9 @@ use futures_util::StreamExt;
 use tog_conversation::{
     Conversation, ConversationEvent, ConversationEventId, ConversationEventPayload,
     ConversationEventPersistence, ConversationId, ConversationStore, ConversationView,
-    InstructionSet, ModelContinuation, ModelOutcome, ModelRequest, ModelResponse, ToolOutcome,
-    ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart, User, UserContent,
+    InstructionSet, ModelContinuation, ModelOutcome, ModelRequest, ModelResponse, Observation,
+    ObservationSource, ToolOutcome, ToolRequest, ToolResponse, TurnEnd, TurnOutcome, TurnStart,
+    User, UserContent,
 };
 use tog_model_driver::{ModelDriver, ModelDriverError, ModelDriverOutput, ModelRequestInput};
 use tog_tool::{FailureCategory, OperationFailure, Toolset};
@@ -31,9 +32,14 @@ pub struct ConversationSession<Store: ConversationStore> {
     expected_head: Cell<Option<ConversationEventId>>,
 }
 
+pub trait ObservationProvider {
+    fn propose(&self) -> Option<Observation>;
+}
+
 pub struct UserRequestBuilder<'session, Store: ConversationStore> {
     session: &'session ConversationSession<Store>,
     instructions: Option<InstructionSet>,
+    observation_providers: Vec<Box<dyn ObservationProvider>>,
     content: Vec<UserContent>,
 }
 
@@ -43,14 +49,25 @@ impl<Store: ConversationStore> UserRequestBuilder<'_, Store> {
         self
     }
 
+    pub fn observation_provider<Provider: ObservationProvider + 'static>(
+        mut self,
+        provider: Provider,
+    ) -> Self {
+        self.observation_providers.push(Box::new(provider));
+        self
+    }
+
     pub fn content(mut self, content: UserContent) -> Self {
         self.content.push(content);
         self
     }
 
     pub fn submit(self) -> ConversationSessionResult<ConversationEventId> {
-        self.session
-            .submit_user_request(self.instructions, self.content)
+        self.session.submit_user_request(
+            self.instructions,
+            self.observation_providers,
+            self.content,
+        )
     }
 }
 
@@ -94,6 +111,7 @@ impl<Store: ConversationStore> ConversationSession<Store> {
         UserRequestBuilder {
             session: self,
             instructions: None,
+            observation_providers: Vec::new(),
             content: Vec::new(),
         }
     }
@@ -101,23 +119,42 @@ impl<Store: ConversationStore> ConversationSession<Store> {
     fn submit_user_request(
         &self,
         instructions: Option<InstructionSet>,
+        observation_providers: Vec<Box<dyn ObservationProvider>>,
         content: Vec<UserContent>,
     ) -> ConversationSessionResult<ConversationEventId> {
         let user = User::new(content).map_err(Box::new)?;
-        let should_record_instructions = match instructions.as_ref() {
-            Some(instructions) if self.expected_head.get().is_some() => {
-                let conversation = self.load()?;
-                match ConversationView::latest(conversation.as_ref()).instructions() {
-                    Some(effective_instructions) => effective_instructions != instructions,
-                    None => !instructions.instructions().is_empty(),
-                }
-            }
-            Some(instructions) => !instructions.instructions().is_empty(),
-            None => false,
+        let proposals = sample_observations(&observation_providers)?;
+        let needs_conversation =
+            self.expected_head.get().is_some() && (instructions.is_some() || !proposals.is_empty());
+        let conversation = if needs_conversation {
+            Some(self.load()?)
+        } else {
+            None
         };
+        let view = conversation.as_deref().map(ConversationView::latest);
         let mut events = Vec::new();
-        if let Some(instructions) = instructions.filter(|_| should_record_instructions) {
-            events.push(self.complete_event(ConversationEventPayload::Instructions(instructions)));
+        if let Some(instructions) = instructions {
+            let should_record = match view.as_ref() {
+                Some(view) => match view.instructions() {
+                    Some(effective_instructions) => effective_instructions != &instructions,
+                    None => !instructions.instructions().is_empty(),
+                },
+                None => !instructions.instructions().is_empty(),
+            };
+            if should_record {
+                events.push(
+                    self.complete_event(ConversationEventPayload::Instructions(instructions)),
+                );
+            }
+        }
+        for proposed in proposals {
+            let should_record = match view.as_ref() {
+                Some(view) => view.observation(proposed.source()) != Some(&proposed),
+                None => true,
+            };
+            if should_record {
+                events.push(self.complete_event(ConversationEventPayload::Observation(proposed)));
+            }
         }
         let user_event = self.complete_event(ConversationEventPayload::User(user));
         let user_event_id = user_event.id();
@@ -418,6 +455,26 @@ impl<Store: ConversationStore> ConversationSession<Store> {
     }
 }
 
+fn sample_observations(
+    observation_providers: &[Box<dyn ObservationProvider>],
+) -> ConversationSessionResult<Vec<Observation>> {
+    let mut proposals = Vec::new();
+    let mut proposed_sources = HashSet::new();
+    for provider in observation_providers {
+        let Some(proposed) = provider.propose() else {
+            continue;
+        };
+        let source = proposed.source().clone();
+        if !proposed_sources.insert(source.clone()) {
+            return Err(Box::new(
+                ConversationSessionError::DuplicateObservationSource { source },
+            ));
+        }
+        proposals.push(proposed);
+    }
+    Ok(proposals)
+}
+
 fn pending_user_id(conversation: &dyn Conversation) -> Option<ConversationEventId> {
     let mut referenced_user_ids = HashSet::new();
     for event in conversation.events() {
@@ -457,6 +514,7 @@ async fn resolve_tool_request(toolset: &dyn Toolset, request: &ToolRequest) -> T
 #[derive(Debug, Eq, PartialEq)]
 pub enum ConversationSessionError {
     ContinuationLimitReached { limit: u32 },
+    DuplicateObservationSource { source: ObservationSource },
     NoCommittedEvents,
 }
 
@@ -466,6 +524,10 @@ impl Display for ConversationSessionError {
             Self::ContinuationLimitReached { limit } => write!(
                 formatter,
                 "the continuation limit of {limit} rounds was reached"
+            ),
+            Self::DuplicateObservationSource { source } => write!(
+                formatter,
+                "observation providers repeat the source {source} within one request"
             ),
             Self::NoCommittedEvents => {
                 write!(formatter, "the conversation has no committed events")

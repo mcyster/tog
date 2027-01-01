@@ -7,35 +7,32 @@ it answers. The CLI can sample all three when the user submits a request.
 We agreed to introduce `ObservationProvider` for the CLI, starting with directory,
 then time, then reboot. The [conversation boundary](../architecture/conversation.md)
 already defines how tog records and presents observations. This plan proposes how
-to produce them. The provider API and sampling policies remain open.
+to produce them. The directory provider is implemented; the provider API and
+sampling policies for time and reboot remain open.
 
 ## Start with the directory
 
-Use the directory from which the user invoked tog. Use the same directory for
-instruction discovery. A shell tool can change its own directory independently.
-Keep those two facts distinct even when their paths happen to match.
+This phase is implemented. `tog_engine::ObservationProvider` is the contract: a
+provider proposes one observation for its source per request, or proposes
+nothing to leave an earlier observation alone. The CLI selects the providers and
+registers the working directory provider on every user request through the
+additive `user_request().observation_provider(provider)` builder. The engine
+samples the registered providers once at submission, compares each proposal with
+`ConversationView::observation(source)`, and records only changed observations.
+A proposal whose source repeats within one request is rejected before anything
+is appended. The engine applies changed instructions, changed observations in
+stable provider order, and the user message in one atomic append before
+`TurnStart`, and never samples again during the turn, so recorded facts stay
+stable across model requests and replay.
 
-The CLI selects the providers. A provider proposes facts and can decide when a
-change matters. The engine owns the append. Compare each candidate with
-`ConversationView::observation(source)` and omit identical values. A provider
-that offers nothing leaves the previous observation alone.
+The working directory is the directory from which the user invoked tog,
+resolved once and shared with instruction discovery. A shell tool changes its
+own directory independently; keep those two facts distinct even when their
+paths happen to match.
 
-For a user request, propose the following order.
-
-1. Resolve instructions and sample the providers once.
-2. Append changed instructions, changed observations in stable provider order,
-   and the user message together.
-3. Start the turn with those events inside its input boundary.
-
-Today `ConversationSession` appends the user message at submission and records
-`TurnStart` in `invoke()`. Sampling only in `invoke()` would put the directory
-after the message it helps explain. Keep the recorded facts stable across tool
-calls, further model requests in the turn, and replay.
-
-Test a new conversation, a second request in the same directory, and a move
-between directories with identical instructions. Leaving and returning between
-requests should add no directory event. Check that a second model request in
-one turn does not resample the providers.
+Tests cover a new conversation, a second request in the same directory, a move
+between directories with identical instructions, leaving and returning between
+requests, and a second model request within one turn.
 
 ## Add time
 

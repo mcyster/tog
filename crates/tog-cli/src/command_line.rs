@@ -1,3 +1,4 @@
+mod observation;
 mod prompt;
 
 use std::ffi::OsString;
@@ -8,6 +9,7 @@ use std::str::FromStr;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::unix_session_key::UnixSessionKey;
+use observation::WorkingDirectoryProvider;
 use prompt::UserPrompt;
 use tog_context::environment::Environment;
 use tog_conversation::{
@@ -108,7 +110,9 @@ impl CommandLine {
                         Box::new(GeminiInteractionsModelDriver::from_environment(model)?)
                     }
                 };
-                let instructions = load_instructions(&environment)?;
+                let working_directory = std::env::current_dir()?;
+                let instructions = load_instructions(&environment, &working_directory)?;
+                let observation_provider = WorkingDirectoryProvider::try_new(working_directory)?;
                 let toolset: Box<dyn Toolset> = Box::new(ShellToolset::new_toolset()?);
                 let conversation_session = match address_conversation {
                     Some(conversation_id) => ConversationSession::open(
@@ -122,6 +126,7 @@ impl CommandLine {
                 conversation_session
                     .user_request()
                     .instructions(instructions)
+                    .observation_provider(observation_provider)
                     .content(UserContent::Text(user_prompt.text().to_owned()))
                     .submit()?;
                 if let Some(session_key) = session_key {
@@ -230,9 +235,11 @@ pub(crate) enum CommandOutcome {
     AssetsListed,
 }
 
-fn load_instructions(environment: &Environment) -> ConversationSessionResult<InstructionSet> {
-    let working_directory = std::env::current_dir()?;
-    let instruction_files = environment.instruction_path().load(&working_directory)?;
+fn load_instructions(
+    environment: &Environment,
+    working_directory: &Path,
+) -> ConversationSessionResult<InstructionSet> {
+    let instruction_files = environment.instruction_path().load(working_directory)?;
     let instructions = instruction_files
         .into_iter()
         .map(|file| {

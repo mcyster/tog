@@ -89,14 +89,24 @@ an `ObservationRemoved` event carries the source and removes the observation.
 for a source, or `None` if it was removed or never recorded, supporting
 observation reconciliation without constructing the complete effective set.
 
+Surfaces select the observation providers for a request. Each provider proposes
+one observation for its source, or proposes nothing to leave an earlier
+observation alone. The engine samples the registered providers once at
+submission, compares each proposal with `ConversationView::observation(source)`,
+and atomically records changed observations with any changed instructions and
+the user message before `TurnStart`. A proposal whose source repeats within the
+request is rejected before anything is appended. The engine knows the
+`ObservationProvider` contract but no concrete provider, so other surfaces can
+choose their own sources.
+
 For model input, `ModelRequestInput::events()` exposes the conversation events
 available to a model driver as `ModelInputEvent` values, preserving the received
 order of the recorded events: a non-reorganizing translation that keeps provider
 caching stable. Model drivers translate these events into provider input, rendering
 observations as labeled descriptive content distinct from the instruction
 channel and from user-authored messages; observations never acquire
-instructional authority. How observations are produced is not part of this
-boundary.
+instructional authority. How a provider produces an observation is not part of
+this boundary.
 
 `ToolDefinition` is the canonical exchange shape for a tool: its serialized
 JSON intentionally conforms to the MCP `Tool` schema (MCP specification
