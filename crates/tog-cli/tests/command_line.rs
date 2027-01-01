@@ -495,6 +495,7 @@ fn turn_persists_events_and_prints_semantic_output() {
     assert_eq!(
         event_types,
         [
+            "observation",
             "user",
             "turn_start",
             "tools",
@@ -504,7 +505,18 @@ fn turn_persists_events_and_prints_semantic_output() {
             "turn_end"
         ]
     );
-    let user = &events[0];
+    let observation = &events[0];
+    assert_eq!(observation["source"], "cli.cwd");
+    assert_eq!(
+        observation["content"],
+        fs::canonicalize(
+            std::env::current_dir().expect("the test working directory should be available")
+        )
+        .expect("the test working directory should canonicalize")
+        .to_string_lossy()
+        .as_ref()
+    );
+    let user = &events[1];
     assert_eq!(user["schema_version"], 18);
     assert_eq!(
         user["conversation_id"]
@@ -514,7 +526,7 @@ fn turn_persists_events_and_prints_semantic_output() {
     );
     assert_eq!(user["content"][0]["type"], "text");
     assert_eq!(user["content"][0]["value"], "say hi");
-    let tools_event = &events[2];
+    let tools_event = &events[3];
     assert_eq!(tools_event["tools"][0]["name"], "shell_execute");
     assert_eq!(
         tools_event["tools"][0]["inputSchema"]["properties"]["commands"]["type"],
@@ -535,33 +547,39 @@ fn turn_persists_events_and_prints_semantic_output() {
         declared_names,
         ["shell_execute", "shell_wait", "shell_cancel", "stream_read"]
     );
-    let model_request = &events[3];
+    let model_request = &events[4];
     assert_eq!(model_request["source"]["provider"], "openai");
     assert_eq!(model_request["source"]["model"], "gpt-5.6");
     assert!(model_request["input_through"].is_string());
     assert_eq!(
-        model_request["input_through"], events[2]["id"],
+        model_request["input_through"], events[3]["id"],
         "the model request records its boundary as the last committed event ID"
     );
     assert!(model_request["turn_id"].is_string());
-    let assistant = &events[4];
+    let assistant = &events[5];
     assert_eq!(assistant["content"], "Hello");
     assert!(assistant["model_request_id"].is_string());
-    let model_response = &events[5];
+    let model_response = &events[6];
     assert_eq!(model_response["outcome"]["type"], "succeeded");
     assert_eq!(
         model_response["continuation"]["type"], "complete",
         "a final answer records an explicit completion"
     );
     assert_eq!(
-        model_response["output_event_ids"][0], events[4]["id"],
+        model_response["output_event_ids"][0], events[5]["id"],
         "the terminal response seals the assistant output"
     );
-    let turn_end = &events[6];
+    let turn_end = &events[7];
     assert_eq!(turn_end["outcome"]["type"], "succeeded");
     let requests = server.finish();
     assert_eq!(requests[0]["model"], "gpt-5.6");
-    assert_eq!(requests[0]["input"][0]["content"], "say hi");
+    assert_eq!(requests[0]["input"][1]["content"], "say hi");
+    assert!(
+        requests[0]["input"][0]["content"]
+            .as_str()
+            .expect("the observation input should be text")
+            .starts_with("[Observation] [cli.cwd]: ")
+    );
     assert_eq!(requests[0]["tools"][0]["type"], "function");
     assert_eq!(requests[0]["tools"][0]["name"], "shell_execute");
     assert!(requests[0]["tools"][0]["parameters"]["properties"]["commands"].is_object());
@@ -756,6 +774,7 @@ fn a_refusal_is_a_failed_terminal_response_and_fails_the_turn() {
     assert_eq!(
         event_types,
         [
+            "observation",
             "user",
             "turn_start",
             "tools",
@@ -764,7 +783,7 @@ fn a_refusal_is_a_failed_terminal_response_and_fails_the_turn() {
             "turn_end"
         ]
     );
-    let model_response = &events[4];
+    let model_response = &events[5];
     assert_eq!(model_response["outcome"]["type"], "failed");
     assert_eq!(model_response["outcome"]["failure"]["category"], "refusal");
     assert_eq!(
@@ -773,7 +792,7 @@ fn a_refusal_is_a_failed_terminal_response_and_fails_the_turn() {
     );
     assert!(model_response.get("message").is_none());
     assert!(model_response.get("severity").is_none());
-    let turn_end = &events[5];
+    let turn_end = &events[6];
     assert_eq!(turn_end["outcome"]["type"], "failed");
     assert_eq!(server.finish().len(), 1);
 }
@@ -864,15 +883,15 @@ fn reasoning_events_are_persisted_and_printed_but_not_replayed_as_assistant_mess
     );
     let conversation_id = reported_conversation_id(&first_output.stderr);
     let persisted_events = persisted_events(&data_directory, &conversation_id);
-    assert_eq!(persisted_events[4]["type"], "model_specific_event");
-    assert_eq!(persisted_events[4]["provider_event_type"], "reasoning");
-    assert_eq!(persisted_events[4]["message"], "Detailed thought");
     assert_eq!(persisted_events[5]["type"], "model_specific_event");
+    assert_eq!(persisted_events[5]["provider_event_type"], "reasoning");
+    assert_eq!(persisted_events[5]["message"], "Detailed thought");
+    assert_eq!(persisted_events[6]["type"], "model_specific_event");
     assert_eq!(
-        persisted_events[5]["provider_event_type"],
+        persisted_events[6]["provider_event_type"],
         "reasoning_summary"
     );
-    assert_eq!(persisted_events[5]["message"], "Reasoning summary");
+    assert_eq!(persisted_events[6]["message"], "Reasoning summary");
 
     let second_output = configured_command(&server, &data_directory)
         .args([
@@ -886,10 +905,10 @@ fn reasoning_events_are_persisted_and_printed_but_not_replayed_as_assistant_mess
 
     assert!(second_output.status.success());
     let requests = server.finish();
-    assert_eq!(requests[1]["input"].as_array().map(Vec::len), Some(3));
-    assert_eq!(requests[1]["input"][0]["content"], "First question");
-    assert_eq!(requests[1]["input"][1]["content"], "Final answer");
-    assert_eq!(requests[1]["input"][2]["content"], "Second question");
+    assert_eq!(requests[1]["input"].as_array().map(Vec::len), Some(4));
+    assert_eq!(requests[1]["input"][1]["content"], "First question");
+    assert_eq!(requests[1]["input"][2]["content"], "Final answer");
+    assert_eq!(requests[1]["input"][3]["content"], "Second question");
 }
 
 #[test]
@@ -929,10 +948,10 @@ fn subsequent_turn_reconstructs_semantic_conversation() {
     );
     let requests = server.finish();
     assert!(requests[1].get("previous_response_id").is_none());
-    assert_eq!(requests[1]["input"].as_array().map(Vec::len), Some(3));
-    assert_eq!(requests[1]["input"][0]["content"], "First question");
-    assert_eq!(requests[1]["input"][1]["content"], "First answer");
-    assert_eq!(requests[1]["input"][2]["content"], "Second question");
+    assert_eq!(requests[1]["input"].as_array().map(Vec::len), Some(4));
+    assert_eq!(requests[1]["input"][1]["content"], "First question");
+    assert_eq!(requests[1]["input"][2]["content"], "First answer");
+    assert_eq!(requests[1]["input"][3]["content"], "Second question");
 }
 
 #[test]
@@ -999,8 +1018,8 @@ fn failed_user_turn_is_included_in_the_next_local_reconstruction() {
     assert!(recovered_output.status.success());
     let requests = server.finish();
     assert!(requests[2].get("previous_response_id").is_none());
-    assert_eq!(requests[2]["input"].as_array().map(Vec::len), Some(4));
-    assert_eq!(requests[2]["input"][2]["content"], "Failed question");
+    assert_eq!(requests[2]["input"].as_array().map(Vec::len), Some(5));
+    assert_eq!(requests[2]["input"][3]["content"], "Failed question");
 }
 
 #[test]
@@ -1046,14 +1065,21 @@ fn openrouter_selected_by_driver_flag_uses_chat_completions() {
     assert!(standard_error.contains("## waiting for model openrouter/auto\n"));
     let conversation_id = reported_conversation_id(&command_output.stderr);
     let events = persisted_events(&data_directory, &conversation_id);
-    let model_request = &events[3];
+    let model_request = &events[4];
     assert_eq!(model_request["source"]["provider"], "openrouter");
     assert_eq!(model_request["source"]["model"], "openrouter/auto");
     let requests = server.finish();
     assert_eq!(requests[0]["model"], "openrouter/auto");
     assert_eq!(requests[0]["stream"], true);
     assert_eq!(requests[0]["messages"][0]["role"], "user");
-    assert_eq!(requests[0]["messages"][0]["content"], "say hi");
+    assert!(
+        requests[0]["messages"][0]["content"]
+            .as_str()
+            .expect("the observation message should be text")
+            .starts_with("[Observation] [cli.cwd]: ")
+    );
+    assert_eq!(requests[0]["messages"][1]["role"], "user");
+    assert_eq!(requests[0]["messages"][1]["content"], "say hi");
 }
 
 #[test]
@@ -1141,7 +1167,14 @@ fn gemini_interactions_defaults_to_gemini_helium_and_streams_an_answer() {
     assert_eq!(requests[0]["stream"], true);
     assert_eq!(requests[0]["store"], false);
     assert_eq!(requests[0]["input"][0]["type"], "user_input");
-    assert_eq!(requests[0]["input"][0]["content"][0]["text"], "say hi");
+    assert!(
+        requests[0]["input"][0]["content"][0]["text"]
+            .as_str()
+            .expect("the observation input should be text")
+            .starts_with("[Observation] [cli.cwd]: ")
+    );
+    assert_eq!(requests[0]["input"][1]["type"], "user_input");
+    assert_eq!(requests[0]["input"][1]["content"][0]["text"], "say hi");
 }
 
 #[test]
@@ -1241,7 +1274,14 @@ fn openrouter_responses_driver_streams_an_answer_and_records_usage_and_cost() {
         "the stateless Responses API must not be asked to store the response"
     );
     assert_eq!(requests[0]["input"][0]["type"], "message");
-    assert_eq!(requests[0]["input"][0]["content"][0]["text"], "say hi");
+    assert!(
+        requests[0]["input"][0]["content"][0]["text"]
+            .as_str()
+            .expect("the observation input should be text")
+            .starts_with("[Observation] [cli.cwd]: ")
+    );
+    assert_eq!(requests[0]["input"][1]["type"], "message");
+    assert_eq!(requests[0]["input"][1]["content"][0]["text"], "say hi");
 }
 
 #[test]
@@ -1304,6 +1344,7 @@ fn openrouter_responses_tool_round_replays_reasoning_and_outputs_into_the_next_r
             .collect::<Vec<_>>(),
         [
             "message",
+            "message",
             "reasoning",
             "function_call",
             "function_call_output"
@@ -1340,6 +1381,7 @@ fn openrouter_responses_tool_round_replays_reasoning_and_outputs_into_the_next_r
             })
             .collect::<Vec<_>>(),
         [
+            "message",
             "message",
             "reasoning",
             "function_call",
@@ -1835,8 +1877,8 @@ fn a_plain_turn_continues_the_current_conversation() {
         .collect::<Vec<_>>();
     assert_eq!(user_messages, ["First question", "Second question"]);
     let requests = server.finish();
-    assert_eq!(requests[1]["input"].as_array().map(Vec::len), Some(3));
-    assert_eq!(requests[1]["input"][2]["content"], "Second question");
+    assert_eq!(requests[1]["input"].as_array().map(Vec::len), Some(4));
+    assert_eq!(requests[1]["input"][3]["content"], "Second question");
 }
 
 #[test]
@@ -1871,11 +1913,11 @@ fn separate_shells_have_independent_conversations() {
     );
     assert_eq!(
         persisted_events(&data_directory, &first_conversation_id).len(),
-        7
+        8
     );
     assert_eq!(
         persisted_events(&data_directory, &second_conversation_id).len(),
-        7
+        8
     );
     server.finish();
 }
@@ -2223,7 +2265,8 @@ fn cli_turns_reconcile_loaded_instruction_changes() {
     let conversation_id = reported_conversation_id(&first_output.stderr);
     let initial_events = persisted_events(&data_directory, &conversation_id);
     assert_eq!(initial_events[0]["type"], "instructions");
-    assert_eq!(initial_events[1]["type"], "user");
+    assert_eq!(initial_events[1]["type"], "observation");
+    assert_eq!(initial_events[2]["type"], "user");
 
     let run_turn = |prompt: &str, path: &std::ffi::OsStr| {
         configured_command(&server, &data_directory)
@@ -2327,6 +2370,119 @@ fn changing_working_directories_changes_instructions_in_the_same_conversation() 
     assert_eq!(events.len(), 2);
     assert_eq!(events[0]["instructions"][0]["content"], "First directory.");
     assert_eq!(events[1]["instructions"][0]["content"], "Second directory.");
+    server.finish();
+}
+
+#[test]
+fn subsequent_turns_in_the_same_directory_record_no_new_observation() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_first",
+            assistant_text: "First answer",
+        },
+        MockResponse::Success {
+            response_id: "resp_second",
+            assistant_text: "Second answer",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+
+    let first_output = configured_command(&server, &data_directory)
+        .args(["First question"])
+        .output()
+        .expect("the first turn should run");
+    assert!(first_output.status.success());
+    let conversation_id = reported_conversation_id(&first_output.stderr);
+
+    let second_output = configured_command(&server, &data_directory)
+        .args(["Second question"])
+        .output()
+        .expect("the second turn should run");
+    assert!(second_output.status.success());
+    assert_eq!(
+        reported_conversation_id(&second_output.stderr),
+        conversation_id
+    );
+
+    let events = persisted_events(&data_directory, &conversation_id);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["type"] == "observation")
+            .count(),
+        1,
+        "a fresh process in the same directory must not re-record the observation"
+    );
+    server.finish();
+}
+
+#[test]
+fn changing_directories_records_a_changed_observation_with_identical_instructions() {
+    let server = MockOpenAiServer::start(vec![
+        MockResponse::Success {
+            response_id: "resp_first_directory",
+            assistant_text: "First",
+        },
+        MockResponse::Success {
+            response_id: "resp_second_directory",
+            assistant_text: "Second",
+        },
+    ]);
+    let data_directory = temporary_data_directory();
+    fs::create_dir_all(&data_directory).expect("the data directory should be created");
+    let first_directory = temporary_data_directory();
+    let second_directory = temporary_data_directory();
+    fs::create_dir_all(&first_directory).expect("the first directory should be created");
+    fs::create_dir_all(&second_directory).expect("the second directory should be created");
+    let shared_instructions = data_directory.join("shared.md");
+    fs::write(&shared_instructions, "Shared instructions.")
+        .expect("the shared instructions should be writable");
+
+    let first_output = configured_command(&server, &data_directory)
+        .current_dir(&first_directory)
+        .env("TOG_INSTRUCTION_PATH", &shared_instructions)
+        .arg("First")
+        .output()
+        .expect("the first turn should run");
+    assert!(first_output.status.success());
+    let conversation_id = reported_conversation_id(&first_output.stderr);
+    let second_output = configured_command(&server, &data_directory)
+        .current_dir(&second_directory)
+        .env("TOG_INSTRUCTION_PATH", &shared_instructions)
+        .args([":turn", "--conversation", &conversation_id, "Second"])
+        .output()
+        .expect("the second turn should run");
+    assert!(second_output.status.success());
+
+    let events = persisted_events(&data_directory, &conversation_id);
+    let observation_events = events
+        .iter()
+        .filter(|event| event["type"] == "observation")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        observation_events.len(),
+        2,
+        "moving to a new directory records the changed observation"
+    );
+    let canonical_directory = |directory: &Path| {
+        fs::canonicalize(directory)
+            .expect("the directory should canonicalize")
+            .to_string_lossy()
+            .into_owned()
+    };
+    assert_eq!(
+        observation_events[0]["content"],
+        canonical_directory(&first_directory)
+    );
+    assert_eq!(
+        observation_events[1]["content"],
+        canonical_directory(&second_directory)
+    );
+    assert_eq!(
+        instruction_events(&data_directory, &conversation_id).len(),
+        1,
+        "identical instructions across directories record no replacement"
+    );
     server.finish();
 }
 

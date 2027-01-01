@@ -10,12 +10,15 @@ use futures_util::{FutureExt, StreamExt};
 use schemars::json_schema;
 use serde_json::{Value, json};
 
-use super::{ConversationSession, ConversationSessionProgress, MAXIMUM_CONTINUATION_ROUNDS};
+use super::{
+    ConversationSession, ConversationSessionProgress, MAXIMUM_CONTINUATION_ROUNDS,
+    ObservationProvider,
+};
 use tog_conversation::{
     AssistantResponse, ConversationEvent, ConversationEventId, ConversationEventPayload,
     ConversationStore, Instruction, InstructionSet, ModelContinuation, ModelId, ModelOutcome,
-    ModelResponse, ModelSource, ModelSpecificEvent, ProviderId, ToolOutcome, ToolRequest,
-    TurnOutcome, UserContent,
+    ModelResponse, ModelSource, ModelSpecificEvent, Observation, ObservationSource, ProviderId,
+    ToolOutcome, ToolRequest, TurnOutcome, UserContent,
 };
 use tog_model_driver::{
     ModelDriver, ModelDriverError, ModelDriverOutput, ModelDriverOutputBatch, ModelInputEvent,
@@ -49,6 +52,44 @@ fn instruction_set(entries: &[(&str, &str)]) -> InstructionSet {
             .collect(),
     )
     .expect("the instruction set should be valid")
+}
+
+fn observation(source: &str, content: &str) -> Observation {
+    Observation::try_new(
+        ObservationSource::try_new(source.to_owned())
+            .expect("the observation source should be valid"),
+        content.to_owned(),
+    )
+    .expect("the observation should be valid")
+}
+
+#[derive(Clone)]
+struct FixedObservationProvider {
+    proposal: Option<Observation>,
+    samples: Arc<AtomicUsize>,
+}
+
+impl FixedObservationProvider {
+    fn proposing(source: &str, content: &str) -> Self {
+        Self {
+            proposal: Some(observation(source, content)),
+            samples: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn offering_nothing() -> Self {
+        Self {
+            proposal: None,
+            samples: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+}
+
+impl ObservationProvider for FixedObservationProvider {
+    fn propose(&self) -> Option<Observation> {
+        self.samples.fetch_add(1, Ordering::SeqCst);
+        self.proposal.clone()
+    }
 }
 
 fn assistant_response() -> ModelDriverOutput {
@@ -204,6 +245,7 @@ struct ScriptedInvocation {
     available_tools: Vec<String>,
     tool_responses: Vec<ToolOutcome>,
     user_event_ids: Vec<ConversationEventId>,
+    observation_sources: Vec<String>,
     assistant_seen: bool,
     model_specific_seen: bool,
 }
@@ -259,6 +301,7 @@ impl ModelDriver for ScriptedDriver {
             })
             .unwrap_or_default();
         let mut user_event_ids = Vec::new();
+        let mut observation_sources = Vec::new();
         let mut assistant_seen = false;
         let mut model_specific_seen = false;
         let mut tool_responses = Vec::new();
@@ -270,10 +313,12 @@ impl ModelDriver for ScriptedDriver {
                 ModelInputEvent::ToolResponse { response, .. } => {
                     tool_responses.push(response.outcome().clone())
                 }
+                ModelInputEvent::Observation { observation, .. } => {
+                    observation_sources.push(observation.source().as_str().to_owned())
+                }
                 ModelInputEvent::ModelRequest { .. }
                 | ModelInputEvent::ModelResponse { .. }
                 | ModelInputEvent::ToolRequest { .. }
-                | ModelInputEvent::Observation { .. }
                 | ModelInputEvent::ObservationRemoved { .. } => {}
             }
         }
@@ -284,6 +329,7 @@ impl ModelDriver for ScriptedDriver {
                 available_tools,
                 tool_responses,
                 user_event_ids,
+                observation_sources,
                 assistant_seen,
                 model_specific_seen,
             });
@@ -1698,5 +1744,295 @@ fn consecutive_empty_instruction_sets_record_no_instructions_event() {
         events
             .iter()
             .all(|event| !matches!(event.payload(), ConversationEventPayload::Instructions(_)))
+    );
+}
+
+#[test]
+fn a_new_conversation_records_a_proposed_observation_before_the_user_message() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+
+    session
+        .user_request()
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/work"))
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
+        .expect("the request should be recorded");
+
+    let events = loaded_events(&directory, conversation_id);
+    assert!(matches!(
+        events.as_slice(),
+        [observation_event, user]
+            if matches!(observation_event.payload(), ConversationEventPayload::Observation(recorded)
+                if recorded.source().as_str() == "cli.cwd" && recorded.content() == "/work")
+                && matches!(user.payload(), ConversationEventPayload::User(_))
+    ));
+}
+
+#[test]
+fn a_second_request_in_the_same_directory_records_no_observation() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+
+    for text in ["First", "Second"] {
+        session
+            .user_request()
+            .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/work"))
+            .content(UserContent::Text(text.to_owned()))
+            .submit()
+            .expect("the request should be recorded");
+    }
+
+    let events = loaded_events(&directory, conversation_id);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event.payload(), ConversationEventPayload::Observation(_)))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn leaving_and_returning_to_the_same_directory_records_no_new_observation() {
+    let directory = temporary_directory();
+    let first_session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = first_session.id();
+    first_session
+        .user_request()
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/work"))
+        .content(UserContent::Text("First".to_owned()))
+        .submit()
+        .expect("the first request should be recorded");
+
+    let reopened = ConversationSession::open(
+        conversation_id,
+        FileConversationStore::new(directory.clone()).expect("the store should reopen"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    )
+    .expect("the session should open");
+    reopened
+        .user_request()
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/work"))
+        .content(UserContent::Text("Second".to_owned()))
+        .submit()
+        .expect("the returned request should be recorded");
+
+    let events = loaded_events(&directory, conversation_id);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event.payload(), ConversationEventPayload::Observation(_)))
+            .count(),
+        1,
+        "reconciliation must compare against the durable conversation, not the fresh process"
+    );
+}
+
+#[test]
+fn moving_between_directories_with_identical_instructions_records_only_the_observation_change() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+    let instructions = instruction_set(&[("source", "Same.")]);
+
+    session
+        .user_request()
+        .instructions(instructions.clone())
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/first"))
+        .content(UserContent::Text("First".to_owned()))
+        .submit()
+        .expect("the first request should be recorded");
+    session
+        .user_request()
+        .instructions(instructions)
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/second"))
+        .content(UserContent::Text("Second".to_owned()))
+        .submit()
+        .expect("the second request should be recorded");
+
+    let recorded = loaded_events(&directory, conversation_id);
+    assert_eq!(
+        recorded
+            .iter()
+            .map(|event| event_type(event.payload()))
+            .collect::<Vec<_>>(),
+        ["instructions", "observation", "user", "observation", "user"]
+    );
+    let observation_contents = recorded
+        .iter()
+        .filter_map(|event| match event.payload() {
+            ConversationEventPayload::Observation(observation) => Some(observation.content()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(observation_contents, ["/first", "/second"]);
+}
+
+#[test]
+fn observations_are_recorded_in_provider_order() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+
+    session
+        .user_request()
+        .observation_provider(FixedObservationProvider::proposing("first", "1"))
+        .observation_provider(FixedObservationProvider::proposing("second", "2"))
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
+        .expect("the request should be recorded");
+
+    let events = loaded_events(&directory, conversation_id);
+    assert!(matches!(
+        events.as_slice(),
+        [first_event, second_event, user]
+            if matches!(first_event.payload(), ConversationEventPayload::Observation(recorded)
+                if recorded.source().as_str() == "first" && recorded.content() == "1")
+                && matches!(second_event.payload(), ConversationEventPayload::Observation(recorded)
+                    if recorded.source().as_str() == "second" && recorded.content() == "2")
+                && matches!(user.payload(), ConversationEventPayload::User(_))
+    ));
+}
+
+#[test]
+fn duplicate_observation_sources_are_rejected_without_changing_the_conversation() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+
+    session
+        .user_request()
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/work"))
+        .content(UserContent::Text("First".to_owned()))
+        .submit()
+        .expect("the first request should be recorded");
+    let event_count = loaded_events(&directory, conversation_id).len();
+
+    let error = session
+        .user_request()
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/work"))
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/elsewhere"))
+        .content(UserContent::Text("Second".to_owned()))
+        .submit()
+        .expect_err("duplicate observation sources must be rejected");
+
+    assert_eq!(
+        error.to_string(),
+        "observation providers repeat the source cli.cwd within one request"
+    );
+    assert_eq!(
+        loaded_events(&directory, conversation_id).len(),
+        event_count
+    );
+}
+
+#[test]
+fn an_observation_provider_that_offers_nothing_leaves_the_previous_observation_alone() {
+    let directory = temporary_directory();
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(ScriptedDriver::new(Vec::new())),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+
+    session
+        .user_request()
+        .observation_provider(FixedObservationProvider::proposing("cli.cwd", "/work"))
+        .content(UserContent::Text("First".to_owned()))
+        .submit()
+        .expect("the first request should be recorded");
+    session
+        .user_request()
+        .observation_provider(FixedObservationProvider::offering_nothing())
+        .content(UserContent::Text("Second".to_owned()))
+        .submit()
+        .expect("the second request should be recorded");
+
+    let events = loaded_events(&directory, conversation_id);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event.payload(), ConversationEventPayload::Observation(_)))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_second_model_request_in_one_turn_does_not_resample_the_providers() {
+    let directory = temporary_directory();
+    let provider = FixedObservationProvider::proposing("cli.cwd", "/work");
+    let samples = Arc::clone(&provider.samples);
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        vec![continuing_response()],
+        vec![assistant_response(), completed_response()],
+    ]));
+    let session = ConversationSession::create(
+        FileConversationStore::new(directory.clone()).expect("the store should be created"),
+        Box::new(SharedScriptedDriver(Arc::clone(&driver))),
+        empty_toolset(),
+    );
+    let conversation_id = session.id();
+    session
+        .user_request()
+        .observation_provider(provider)
+        .content(UserContent::Text("hello".to_owned()))
+        .submit()
+        .expect("the request should be recorded");
+
+    assert_eq!(
+        session
+            .invoke(|_| Ok(()))
+            .await
+            .expect("the continuing turn should complete"),
+        TurnOutcome::Succeeded
+    );
+
+    assert_eq!(samples.load(Ordering::SeqCst), 1);
+    let invocations = driver
+        .invocations
+        .lock()
+        .expect("the invocation list should lock");
+    assert_eq!(invocations.len(), 2);
+    for invocation in invocations.iter() {
+        assert_eq!(invocation.observation_sources, ["cli.cwd"]);
+    }
+    drop(invocations);
+    let events = loaded_events(&directory, conversation_id);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event.payload(), ConversationEventPayload::Observation(_)))
+            .count(),
+        1
     );
 }
