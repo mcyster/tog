@@ -83,6 +83,39 @@ leaves two questions. How does a cloud browser prove the user's identity
 without burdensome setup? How do we isolate publisher-supplied pages from
 one another and from the relay's sign-in credentials?
 
+## What might make a tog.sh account worth paying for?
+
+Imagine reviewing yesterday's work while the workstation is off. A hosted
+copy could let me find the conversation and read why we chose a design.
+Running the next test still requires an available machine with the right
+workspace and permissions.
+
+Keep local use independent of a tog.sh account. Document how to connect
+a local MCP client, arrange private access and back up conversations with
+the user's own infrastructure. An optional subscription could cover the
+work of operating those services. Let people choose them independently.
+
+- **Connect a machine.** Sign in from the workstation or generate a
+  revocable credential in the account for a headless machine. That
+  credential registers the machine with tog.sh. A remote client signs in
+  separately to the same account. The user chooses which conversations
+  and operations to expose. Connecting alone creates no hosted archive.
+- **Back up selected conversations.** A user could opt in to storing
+  conversation history and the assets needed to restore it. They could
+  retrieve a local copy even after losing the original machine. A useful
+  first test would be restoring a conversation on a second machine
+  without repeating any of the work recorded in its history.
+- **Find and continue work across devices.** With permission to index
+  stored copies, the service could help a user find a decision across
+  projects. Reading a saved copy, synchronizing edits between machines
+  and authorizing a new turn are separate decisions. A backup alone need
+  not solve concurrent editing.
+
+Would people pay for managed connectivity alone, or is the lasting value
+being able to recover and search their work? We can test those questions
+separately. Both leave the user free to keep working locally if they stop
+using the service.
+
 ## When to revisit connectivity
 
 Revisit this when a local client can complete the review and someone needs
