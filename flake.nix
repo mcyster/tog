@@ -14,22 +14,34 @@
       forEachSupportedSystem = function:
         nixpkgs.lib.genAttrs supportedSystems (system:
           function (import nixpkgs { inherit system; }));
+      developmentShellHook = ''
+        export TOG_HOME="$PWD"
+        export PATH="$PWD/target/release:$PATH"
+      '';
+      baseDevelopmentEnvironment = packageSet: packageSet.mkShell {
+        packages = [
+          packageSet.cargo
+          packageSet.clippy
+          packageSet.rust-analyzer
+          packageSet.rustc
+          packageSet.rustfmt
+        ];
+
+        inherit developmentShellHook;
+      };
     in
     {
       devShells = forEachSupportedSystem (packageSet: {
-        default = packageSet.mkShell {
-          packages = [
-            packageSet.cargo
-            packageSet.clippy
-            packageSet.rust-analyzer
-            packageSet.rustc
-            packageSet.rustfmt
-          ];
+        default = baseDevelopmentEnvironment packageSet;
 
-          shellHook = ''
-            export TOG_HOME="$PWD"
-            export PATH="$PWD/target/release:$PATH"
-          '';
+        # Adds ngrok for `tog-remote --ngrok`. ngrok is unfree, so enter this
+        # shell with `NIXPKGS_ALLOW_UNFREE=1 nix develop --impure .#remote`
+        # and use it only when you need ngrok.
+        remote = packageSet.mkShell {
+          inputsFrom = [ (baseDevelopmentEnvironment packageSet) ];
+          packages = [ packageSet.ngrok ];
+
+          inherit developmentShellHook;
         };
       });
     };

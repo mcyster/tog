@@ -1,0 +1,32 @@
+[package]
+name = "tog-remote"
+description = "Serve experimental tog tools over a capability-protected local HTTP interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tog-remote"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+clap = { version = "4.5", features = ["derive"] }
+futures-util = "0.3"
+getrandom = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+schemars = { version = "1.2", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+time = { version = "0.3", features = ["formatting"] }
+tog-tool = { path = "../tog-tool" }
+tokio = { version = "1.47", features = ["macros", "net", "process", "rt", "signal", "time"] }
+uuid = { version = "1.18", features = ["v7"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

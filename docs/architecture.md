@@ -46,6 +46,7 @@ together.
 | Runtime | `tog-context` | Resolves the environment available to the application. | — |
 | Runtime | `tog-engine` | Runs conversations, invokes models, dispatches tool calls and records outcomes. | `tog-conversation`, `tog-model-driver`, `tog-tool` |
 | Application | `tog-cli` | Handles command-line interaction, resolves the participant's session with `UnixSessionKey`, and selects the driver, stores and tools. | runtime and foundation crates |
+| Application | `tog-remote` | Serves the experimental remote tools over a capability-protected local HTTP interface, optionally exposed through ngrok. | `tog-tool` |
 
 The boundaries exist so each concept stays independent of the others' machines:
 
@@ -109,6 +110,16 @@ and depends only on the contract, never on a concrete toolset implementation.
 The context/session model must not be inferred from the existing
 `ConversationSession` name. Daemon scheduling, automatic recovery and retries,
 and concurrent tool dispatch remain planned work.
+
+### How tog-remote serves tools
+
+`tog-remote` is a second application surface. It serves the experimental
+remote tools (`tog_ping`, `tog_status`, `tog_echo`, and `tog_request_get`)
+over a local HTTP interface guarded by a fresh per-run capability secret, and
+can expose that interface through ngrok. It does not yet read or run
+conversations. Tool execution is separated from the HTTP transport so a future
+interface such as MCP can reuse the same tools. See
+[Remote access](remote-access.md) for usage and the security model.
 
 ## Read further when the work needs it
 

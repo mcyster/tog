@@ -151,6 +151,20 @@ state; invalid arguments, unknown identifiers, and launch failures are
 returned as typed tool-call problems. Tool definitions, requests, and
 responses are recorded in the conversation log. See [Tools](docs/tools.md).
 
+## Remote Access
+
+`tog-remote` serves experimental tools over a local HTTP page. It prints a
+capability URL; anyone with the URL can invoke the exposed tools while the
+server runs. Run it with `--ngrok` to expose the page through ngrok for a
+remote assistant:
+
+```console
+tog-remote
+tog-remote --ngrok
+```
+
+See [Remote access](docs/remote-access.md) and [Secrets](docs/secrets.md).
+
 ## Build
 
 Build an optimized binary from inside the Nix development environment:
